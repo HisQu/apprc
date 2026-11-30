@@ -79,6 +79,8 @@
 > 
 > # Deferred
 >
+> <a id="issue-NUMBER"></a>
+>
 > ## <Priority> / <Effort> [<Type>] - *Short problem title*
 > - **Issue:** complete GitHub issue URL
 > - **Area:** `path/or/symbol`

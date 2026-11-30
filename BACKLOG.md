@@ -17,7 +17,7 @@ See [Contributing](CONTRIBUTING.md#issues-and-backlog) for issue and backlog rul
 1. [Backlog](#backlog)
    1. [Table Of Contents](#table-of-contents)
 2. [Deferred](#deferred)
-   1. [P3 / E1 \[Tooling\] - *Windows and macOS installation validation is deferred*](#p3--e1-tooling---windows-and-macos-installation-validation-is-deferred)
+   1. [P3 / E1 \[Tooling\] - *Windows and macOS installation validation is deferred*](#issue-49)
 
 <br>
 
@@ -28,6 +28,8 @@ See [Contributing](CONTRIBUTING.md#issues-and-backlog) for issue and backlog rul
 # Deferred
 
 <a id="p2--e1-tooling---windows-and-macos-installation-ci-fails"></a>
+
+<a id="issue-49"></a>
 
 ## P3 / E1 [Tooling] - *Windows and macOS installation validation is deferred*
 - **Issue:** https://github.com/HisQu/apprc/issues/49

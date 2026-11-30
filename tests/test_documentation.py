@@ -14,7 +14,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 DOCS = ROOT / "docs"
 FENCE = re.compile(r"^```[^\n]*\n.*?^```\s*$", re.MULTILINE | re.DOTALL)
-LINK = re.compile(r"!?\[([^\]\n]*)\]\(([^\s)]+)\)")
+LINK = re.compile(r"!?\[((?:\\.|[^\\\]\n])*)\]\(([^\s)]+)\)")
 EXAMPLE_FILE = re.compile(
     r"<!-- example-file: ([^\n]+) -->\s*```[^\n]*\n(.*?)^```",
     re.MULTILINE | re.DOTALL,
@@ -95,7 +95,7 @@ def test_documentation_outline() -> None:
 
 def test_documentation_links() -> None:
     """Keep local documents, source links, and chapter links reachable."""
-    paths = [ROOT / "README.md", *DOCS.glob("*.md")]
+    paths = [ROOT / "README.md", ROOT / "BACKLOG.md", *DOCS.glob("*.md")]
     paths.extend((ROOT / "examples").rglob("README.md"))
     errors: list[str] = []
     for path in paths:

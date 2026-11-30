@@ -7,9 +7,8 @@ assignees: ""
 ---
 
 See the repository's [issue and backlog rules](https://github.com/HisQu/apprc/blob/main/CONTRIBUTING.md#issues-and-backlog).
-Keep the issue title concise and readable. Record its priority, effort, and type below.
 
-## P? / E? [Type] - *Short problem title*
+Use a concise title and leave classification to triage.
 
 - **Area:** `path/or/symbol`
 - **Observed while:** short context

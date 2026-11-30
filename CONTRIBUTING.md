@@ -34,12 +34,14 @@
 > 1) Keep `accepted`, `needs info`, and `Deferred` independent. `accepted` identifies work in the user's focus and does not mean all information is available. `needs info` identifies a specific unanswered question that blocks the next step. `Deferred` identifies work deliberately held for later. Accepted work may also need information or be deferred. Remove `needs info` when the required information is supplied. Promote Deferred work only when it is deliberately scheduled.
 > 1) Keep `Deferred` in a final section after the planned Passes. Do not treat a `needs info` label as a reason to defer work automatically.
 > 1) When GitHub Actions is unavailable, apply the required workflow labels through `gh` or the GitHub API.
-> 1) Keep the existing **Types**, **Priorities**, and **Effort** definitions below. Do not create type, priority, or effort labels from those report values.
+> 1) Keep the existing **Types**, **Priorities**, and **Effort** definitions below. Use the classification labels below when triaging an issue.
 > 1) If an issue is fully resolved, use a closing reference such as `Closes #123` in the pull request to `main` and remove the completed backlog entry in the same change. Add a `CHANGELOG.md` entry only when the change has a notable user- or contributor-facing effect. For a partial fix, use an ordinary reference such as `Refs #123` and keep the unresolved issue and backlog scope open.
 > 1) Schedule a reopened issue only after a fresh scheduling decision in `BACKLOG.md`.
 > 1) Every agent maintains the issue, backlog, TODO, and changelog records related to its work. Reconcile them while discovering, organizing, working, deferring, and completing work.
 > 1) Record any pending GitHub write, its source evidence, and its current outcome in the active `TODO.md`. Before retiring the TODO, transfer unfinished GitHub operations through the existing unfinished-work handoff. If a GitHub write fails, keep a local pending-publication record with the evidence and report the synchronization as unfinished. Do not claim that it succeeded or discard the only copy of the finding.
 > 1) **Types:**
+>       - **Bug**: Confirmed defect.
+>       - **Feature**: New functionality.
 >       - **Bug risk**: Potential defect with concrete evidence, not yet confirmed.
 >       - **Code smell**: Implementation, architectural, maintainability or clarity issue that is not currently a defect.
 >       - **Docs drift**: Documentation is stale, incomplete, or inconsistent.
@@ -61,6 +63,8 @@
 > <br>
 > 
 > # Planned Pass: <pass name>
+>
+> <a id="issue-NUMBER"></a>
 >
 > ## <Priority> / <Effort> [<Type>] - *Short problem title*
 > - **Issue:** complete GitHub issue URL
@@ -88,6 +92,27 @@
 ---
 
 <br>
+
+### Classification
+
+GitHub issue labels own Priority, Effort, and Type. At triage, assign exactly
+one label in each of the following categories. Incoming reports can await
+classification, including issues that already have `accepted`. Keep issue titles
+concise and put evidence in the issue body.
+
+| Category | Labels |
+| --- | --- |
+| Priority | `priority/P1`, `priority/P2`, `priority/P3` |
+| Effort | `effort/E1`, `effort/E2`, `effort/E3` |
+| Type | `type/bug`, `type/bug-risk`, `type/feature`, `type/code-smell`, `type/docs-drift`, `type/tooling`, `type/security`, `type/question` |
+
+When reclassifying, read the current labels, add the intended classification,
+and remove only the superseded labels in those categories. Confirm the result
+and preserve unrelated labels. Use the confirmed values in the backlog heading
+and TOC. Keep the entry anchored at `#issue-<number>` and retain published
+anchors when changing headings would break existing links. Backlog placement
+determines scheduling. Record incomplete writes in the active TODO and carry
+them into the existing unfinished-work handoff if still pending.
 
 ## Changelog
 

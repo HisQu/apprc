@@ -88,6 +88,22 @@ This changelog follows Keep a Changelog 2.0.0 and Semantic Versioning 2.0.0.
 
 ### ✨ Added
 
+### 🛠️ Changed
+
+### 🗑️ Deprecated
+
+### 🔥 Removed
+
+### 🐛 Fixed
+
+### 🔒 Security
+
+<br>
+
+## [0.39.2] - 2026-11-30 (b1)
+
+### ✨ Added
+
 - Add issue and contribution guidance for the ordered backlog and changelog,
   including the issue template and acceptance workflow.
 
@@ -106,16 +122,10 @@ This changelog follows Keep a Changelog 2.0.0 and Semantic Versioning 2.0.0.
 - Keep only the latest published release candidate and its downloads on GitHub
   across target versions. Git tags preserve previous candidates.
 
-### 🗑️ Deprecated
-
-### 🔥 Removed
-
 ### 🐛 Fixed
 
 - Embed the application version in Windows setup executables at build time so
   managed launchers retain it if install-time stamping fails.
-
-### 🔒 Security
 
 <br>
 

@@ -25,6 +25,7 @@ from apprc.distribution.runtime._os_integration import (
     command_is_owned,
     publish_global_command,
     remove_owned_command,
+    replace_published_command,
 )
 from apprc.user_files.app_home.locations import assert_no_links
 from apprc.user_files.installation.operations import (
@@ -87,7 +88,7 @@ def _publish_stable_command(
         if os.name != "nt":
             temporary.chmod(0o700)
         digest = ut.sha256_file(temporary)
-        os.replace(temporary, destination)
+        replace_published_command(temporary, destination)
     finally:
         temporary.unlink(missing_ok=True)
     return OwnedOutput("command", str(destination), digest)

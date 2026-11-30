@@ -545,8 +545,8 @@ The shorter `yourapp update` alias is enabled by default. A host with its own
 root `update` command can set `AppRC(update_alias=False)` and keep the nested
 `yourapp app update` command.
 
-Managed updates use the latest stable release from the publisher's configured
-source by default. Use `yourapp app update --version VERSION` or `-v` to choose
+Regular managed updates use the latest stable release from the publisher's
+configured source. Use `yourapp app update --version VERSION` or `-v` to choose
 a published release, including a prerelease. Enter the GitHub release tag, the
 app version, or the numeric version shown by Windows. The
 [update guide](docs/How-To-User-Guides.md#update-an-application)
@@ -557,9 +557,11 @@ depends on the version the application ships.
 
 For a managed app with a preview identity, use
 `yourapp app install --preview --version VERSION` to install a published release
-as a preview. Use `yourapp update --preview --version VERSION` to update an
-existing preview when the alias is enabled. A publisher can make standalone
-beta and release-candidate setups default to Preview.
+as Preview. When the publisher makes beta and release-candidate setups
+default to Preview, `yourapp update --preview` and `yourapp-preview update`
+offer the newest beta or release candidate. Pass `--version VERSION` to choose
+a published build for the same Preview installation. An explicit downgrade
+requires confirmation and retains the existing Preview data.
 If the Preview command ends in `-preview`, its setup can also publish a short
 `-p` alias. For example, `yourapp-p` runs `yourapp-preview` when the alias is available.
 

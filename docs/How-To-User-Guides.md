@@ -1056,13 +1056,24 @@ as Preview. Run update to apply a newer version to an existing Preview.
 
 ```shell
 demo app install --preview --version 2.0.0b1
-demo update --preview --version 2.0.0b2
+demo update --preview
+demo-preview update
 ```
 
-Use `demo app update` if the root alias is disabled. Both commands accept an
-exact GitHub release tag as the value of `--version`. Installation follows the setup's
-replacement confirmation. The update command checks the existing preview
-version and rejects downgrades.
+Use `demo app update` if the root alias is disabled. For publishers that enable
+the beta and RC Preview default, the update command uses the highest published
+beta or RC version. For a specific build, run
+`demo-preview update --version v2.0.0b2` with a published tag. A stable build
+can use the same Preview installation when its setup supports Preview.
+
+An explicit older version asks for separate confirmation. The older build
+may be unable to use the existing Preview data. Use
+`--version VERSION --allow-downgrade --yes` to acknowledge the risk for an
+unattended Preview downgrade. A historical setup installs the updater that
+shipped with that build. Use its `--version` option to return to a build that
+supports automatic Preview release selection.
+
+Installation follows the setup's replacement confirmation.
 
 On Windows, run the verified preview-enabled setup from its download directory
 in PowerShell.
@@ -1470,8 +1481,9 @@ confirmation. Add `--yes` for an unattended run. On Windows the command may
 hand work to a helper while the original launcher closes. Read the helper or
 setup output for the final result.
 
-A release installation uses the latest stable release from the publisher's
-configured GitHub repository by default. To choose a published release, use
+A Regular release installation uses the latest stable release from the
+publisher's configured GitHub repository by default. For Preview release
+selection, see [Install a preview or run a smoke test](#install-a-preview-or-run-a-smoke-test). To choose a published release, use
 `--version` or `-v`. For example, if the publisher has released `2.0.0rc1`,
 use the app version, the corresponding Windows numeric version, or the tag.
 
@@ -1488,8 +1500,9 @@ matches two published releases, AppRC lists their tags. Pass one of those
 tags to the same `--version` option.
 
 This also works with `demo update` when the alias is enabled. You can select a
-published prerelease, and AppRC rejects releases older than the installed
-version. The command verifies the downloaded setup before running it and keeps
+published prerelease. An older build requires explicit version selection and
+[downgrade confirmation for Preview](#install-a-preview-or-run-a-smoke-test).
+The command verifies the downloaded setup before running it and keeps
 the current resource placement, command location, and regular or preview
 identity. Private releases require GitHub CLI authenticated with access to
 the publisher's repository. For setups without an update source, follow the

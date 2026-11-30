@@ -5,11 +5,11 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import re
 import shutil
 import subprocess
-import re
 import tomllib
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, NamedTuple
 from urllib.error import HTTPError
@@ -345,6 +345,106 @@ def _resolve_release(
     return matches[0]
 
 
+def _release_gh(
+    source: GitHubReleaseSource, environment: Mapping[str, str]
+) -> str | None:
+    """Resolve the authenticated release transport for a private publisher."""
+    if source.public:
+        return None
+    gh = shutil.which("gh", path=environment.get("PATH"))
+    if gh is None:
+        raise ValueError(
+            "Install GitHub CLI and run `gh auth login` to update "
+            f"from {source.repository}."
+        )
+    return gh
+
+
+def _release_pages(
+    repository: str, gh: str | None, environment: Mapping[str, str]
+) -> Iterator[object]:
+    """Read all release pages without following URLs from response headers."""
+    endpoint = f"repos/{repository}/releases?per_page=100"
+    if gh is not None:
+        result = subprocess.run(
+            [
+                gh,
+                "api",
+                "--hostname",
+                "github.com",
+                "--paginate",
+                "--slurp",
+                endpoint,
+            ],
+            env=dict(environment),
+            capture_output=True,
+            check=True,
+            timeout=60,
+        )
+        pages = json.loads(result.stdout)
+        if not isinstance(pages, list):
+            raise ValueError("GitHub CLI did not return a release page list.")
+        yield from pages
+        return
+
+    page = 1
+    while True:
+        request = Request(
+            f"https://api.github.com/{endpoint}&page={page}",
+            headers=_RELEASE_HEADERS,
+        )
+        with urlopen(request, timeout=60) as response:
+            releases = json.load(response)
+            links = response.headers.get("Link", "")
+        yield releases
+        if not re.search(r';\s*rel="next"(?:\s*[,;]|$)', links):
+            return
+        page += 1
+
+
+def select_preview_release(
+    source: GitHubReleaseSource, environment: Mapping[str, str]
+) -> tuple[str, Version] | None:
+    """Find the highest published beta or RC by package version.
+
+    :return: Its canonical release tag and package version, or None if absent.
+    """
+    from packaging.version import Version
+
+    gh = _release_gh(source, environment)
+    highest: tuple[str, Version] | None = None
+    try:
+        for releases in _release_pages(source.repository, gh, environment):
+            if not isinstance(releases, list):
+                raise ValueError("GitHub did not return a release list.")
+            for release in releases:
+                if (
+                    not isinstance(release, dict)
+                    or not isinstance(tag := release.get("tag_name"), str)
+                    or not isinstance(release.get("draft"), bool)
+                    or not isinstance(release.get("prerelease"), bool)
+                ):
+                    raise ValueError(
+                        "GitHub returned invalid release metadata."
+                    )
+                if release["draft"] or not release["prerelease"]:
+                    continue
+                if not re.fullmatch(
+                    r"v(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}(?:b|rc)(?:0|[1-9][0-9]*)",
+                    tag,
+                ):
+                    continue
+                version = Version(tag)
+                if highest is None or version > highest[1]:
+                    highest = tag, version
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        guidance = _PRIVATE_RELEASE_GUIDANCE if gh else ""
+        raise ValueError(
+            f"Could not list Preview releases for {source.repository}.{guidance}"
+        ) from error
+    return highest
+
+
 def download_release_setup(
     source: GitHubReleaseSource,
     *,
@@ -353,10 +453,12 @@ def download_release_setup(
     directory: Path,
     environment: Mapping[str, str],
     selector: str | None = None,
+    preview_release: tuple[str, Version] | None = None,
 ) -> DownloadedReleaseSetup:
     """Select a published release and verify its setup.
 
     :param selector: Exact tag or version, or ``None`` for the latest stable release.
+    :param preview_release: A canonical release already selected from the publisher list.
     :return: Downloaded setup, verified digest, and release selection.
     """
     if selector is not None and (
@@ -371,18 +473,15 @@ def download_release_setup(
     setup = directory / f"{app_id}-setup-{suffix}"
     manifest = directory / "SHA256SUMS"
     repository = source.repository
-    gh: str | None = None
-    if not source.public:
-        gh = shutil.which("gh", path=environment.get("PATH"))
-        if gh is None:
-            raise ValueError(
-                "Install GitHub CLI and run `gh auth login` to update "
-                f"from {repository}."
-            )
+    gh = _release_gh(source, environment)
     guidance = _PRIVATE_RELEASE_GUIDANCE if gh else ""
-    tag, version, windows_version = _resolve_release(
-        repository, selector, gh, environment
-    )
+    if preview_release is None:
+        tag, version, windows_version = _resolve_release(
+            repository, selector, gh, environment
+        )
+    else:
+        tag, version = preview_release
+        windows_version = None
     selection = f"{repository} at tag {tag!r}"
     try:
         if gh is None:

@@ -1573,54 +1573,76 @@ def test_native_preview_and_smoke_preserve_regular_installation(
     # > Retain the beta assets while preparing another release from a newer version.
     beta_release = tmp_path / "beta-release"
     shutil.copytree(setup.parent, beta_release)
-    metadata.write_text(
-        metadata.read_text()
-        .replace("2.0.0b1", "2.0.0rc1", 1)
-        .replace(
-            "default-for-beta-rc = true",
-            "default-for-beta-rc = true\nshort-alias = false",
+
+    def build_release(version: str, label: str, project_metadata: str) -> Path:
+        metadata.write_text(project_metadata)
+        run([str(uv), "lock"], environment=author, cwd=preview_project)
+        run(
+            ["git", "add", "--", "pyproject.toml", "uv.lock"],
+            environment=author,
+            cwd=preview_project,
         )
+        run(
+            [
+                "git",
+                "-c",
+                "commit.gpgsign=false",
+                "commit",
+                "-qm",
+                f"preview {version}",
+            ],
+            environment=author,
+            cwd=preview_project,
+        )
+        spec = read_distribution_spec(preview_project)
+        snapshot = build_project_snapshot(
+            spec, revision="HEAD", destination=tmp_path / f"preview-{label}.zip"
+        )
+        product = build_native_distribution(
+            spec,
+            snapshot,
+            uv=uv,
+            workspace=tmp_path / f"build-{label}",
+            environment=author,
+            extras=("native-feature",),
+            targets=("x86_64-unknown-linux-gnu",),
+        )
+        release = tmp_path / f"{label}-release"
+        shutil.copytree(product.artifacts[0].path.parent, release)
+        return release
+
+    beta_metadata = metadata.read_text()
+    rc_release = build_release(
+        "2.0.0rc1",
+        "rc",
+        beta_metadata.replace("2.0.0b1", "2.0.0rc1", 1).replace(
+            "default-for-beta-rc = true",
+            "short-alias = false",
+        ),
     )
-    run([str(uv), "lock"], environment=author, cwd=preview_project)
-    run(
-        ["git", "add", "--", "pyproject.toml", "uv.lock"],
-        environment=author,
-        cwd=preview_project,
+    stable_release = build_release(
+        "2.0.0", "stable", beta_metadata.replace("2.0.0b1", "2.0.0", 1)
     )
-    run(
-        ["git", "-c", "commit.gpgsign=false", "commit", "-qm", "preview rc"],
-        environment=author,
-        cwd=preview_project,
-    )
-    rc_spec = read_distribution_spec(preview_project)
-    rc_snapshot = build_project_snapshot(
-        rc_spec, revision="HEAD", destination=tmp_path / "preview-rc.zip"
-    )
-    rc_product = build_native_distribution(
-        rc_spec,
-        rc_snapshot,
-        uv=uv,
-        workspace=tmp_path / "build-rc",
-        environment=author,
-        extras=("native-feature",),
-        targets=("x86_64-unknown-linux-gnu",),
-    )
-    rc_release = tmp_path / "rc-release"
-    shutil.copytree(rc_product.artifacts[0].path.parent, rc_release)
     gh = commands / "gh"
     gh.write_text(
         f"#!{sys.executable}\n"
-        "import json, shutil, sys\n"
+        "import json, os, shutil, sys\n"
         "from pathlib import Path\n"
         "args = sys.argv[1:]\n"
         "tag = args[-1].rsplit('/', 1)[-1]\n"
-        f"releases = {{'v2.0.0b1': {str(beta_release)!r}, 'v2.0.0rc1': {str(rc_release)!r}}}\n"
-        "if args[0] == 'api':\n"
+        f"releases = {{'v2.0.0b1': {str(beta_release)!r}, 'v2.0.0rc1': {str(rc_release)!r}, "
+        f"'v2.0.0': {str(stable_release)!r}}}\n"
+        "def release(tag):\n"
+        " return {'tag_name': tag, 'draft': False, 'prerelease': tag != 'v2.0.0'}\n"
+        "if args[0] == 'api' and '--paginate' in args:\n"
+        " tags = ['v2.0.0b1'] if os.environ.get('APPRC_FIXTURE_BETA_ONLY') else releases\n"
+        " print(json.dumps([[release(tag) for tag in tags]]))\n"
+        "elif args[0] == 'api':\n"
         " if tag not in releases:\n"
         "  print('HTTP/2.0 404 Not Found\\n\\n{}')\n"
         "  sys.exit(1)\n"
         " print('HTTP/2.0 200 OK\\n')\n"
-        " print(json.dumps({'tag_name': tag, 'draft': False, 'prerelease': True}))\n"
+        " print(json.dumps(release(tag)))\n"
         "else:\n"
         " assert args[:2] == ['release', 'download']\n"
         " destination = Path(args[args.index('--dir') + 1])\n"
@@ -1670,18 +1692,62 @@ def test_native_preview_and_smoke_preserve_regular_installation(
     assert override.returncode != 0
     assert "Preview uses fixed native application paths." in override.stderr
     assert preview_authority.read_bytes() == preview_before_override
-    updated = invoke(
+    updated_alias = invoke(preview_alias, "update", "--yes")
+    assert updated_alias.returncode == 0, (
+        updated_alias.stdout + updated_alias.stderr
+    )
+    assert _record(preview_dir)["active_runtime"]["version"] == "2.0.0rc1"
+    assert preview_sentinel.read_text() == "preview data"
+    # > Return to the beta through explicit Preview install to check both update routes.
+    reset = invoke(
+        regular_command,
+        "app",
+        "install",
+        "--preview",
+        "--version=v2.0.0b1",
+        *install_flags,
+    )
+    assert reset.returncode == 0, reset.stdout + reset.stderr
+    current = invoke(
         regular_command,
         "update",
         "--preview",
-        "--version",
-        "2.0.0rc1",
         "--yes",
+        APPRC_FIXTURE_BETA_ONLY="1",
     )
+    assert current.returncode == 0, current.stdout + current.stderr
+    assert "Already up to date" in current.stdout
+    manifest = beta_release / "SHA256SUMS"
+    original_manifest = manifest.read_text(encoding="ascii")
+    manifest.write_text("0" * 64 + original_manifest[64:], encoding="ascii")
+    before_bad_checksum = preview_authority.read_bytes()
+    invalid = invoke(
+        regular_command,
+        "update",
+        "--preview",
+        "--yes",
+        APPRC_FIXTURE_BETA_ONLY="1",
+    )
+    assert invalid.returncode != 0
+    assert "does not match its release checksum" in invalid.stderr
+    assert preview_authority.read_bytes() == before_bad_checksum
+    manifest.write_text(original_manifest, encoding="ascii")
+    updated = invoke(regular_command, "update", "--preview", "--yes")
     assert updated.returncode == 0, updated.stdout + updated.stderr
     assert _record(preview_dir)["active_runtime"]["version"] == "2.0.0rc1"
     assert not os.path.lexists(preview_alias)
     assert preview_sentinel.read_text() == "preview data"
+
+    stable = invoke(
+        regular_command, "update", "--preview", "--version", "v2.0.0", "--yes"
+    )
+    assert stable.returncode == 0, stable.stdout + stable.stderr
+    assert _record(preview_dir)["active_runtime"]["version"] == "2.0.0"
+    assert preview_sentinel.read_text() == "preview data"
+    no_newer = invoke(preview_alias, "update", "--yes")
+    assert no_newer.returncode == 0, no_newer.stdout + no_newer.stderr
+    assert "No newer Preview release is available" in no_newer.stdout
+
     down = invoke(
         regular_command,
         "app",
@@ -1692,14 +1758,17 @@ def test_native_preview_and_smoke_preserve_regular_installation(
         "--yes",
     )
     assert down.returncode != 0
-    assert "older than installed" in down.stderr
+    assert "may be unable to open your existing Preview data" in down.stderr
+    assert "allow-downgrade" in down.stderr
+    assert _record(preview_dir)["active_runtime"]["version"] == "2.0.0"
     replaced = invoke(
         regular_command,
         "app",
-        "install",
+        "update",
         "--preview",
         "--version=v2.0.0b1",
-        *install_flags,
+        "--allow-downgrade",
+        "--yes",
     )
     assert replaced.returncode == 0, replaced.stdout + replaced.stderr
     assert _record(preview_dir)["active_runtime"]["version"] == "2.0.0b1"
@@ -1719,6 +1788,17 @@ def test_native_preview_and_smoke_preserve_regular_installation(
     )
     assert _record(regular_dir)["active_runtime"]["version"] == "2.0.0rc1"
     assert preview_authority.read_bytes() == preview_before_regular_update
+    assert sentinel.read_bytes() == b"personal data"
+
+    # > The Regular launcher opts out, but the installed Preview still opts in.
+    regular_after_update = regular_authority.read_bytes()
+    cross_update = invoke(regular_command, "update", "--preview", "--yes")
+    assert cross_update.returncode == 0, (
+        cross_update.stdout + cross_update.stderr
+    )
+    assert _record(preview_dir)["active_runtime"]["version"] == "2.0.0rc1"
+    assert preview_sentinel.read_text() == "preview data"
+    assert regular_authority.read_bytes() == regular_after_update
     assert sentinel.read_bytes() == b"personal data"
 
     # > A legacy setup may choose a custom regular root after preview installs.

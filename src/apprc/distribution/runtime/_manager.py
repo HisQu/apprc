@@ -27,6 +27,7 @@ from apprc.distribution.models import (
     NativeBinding,
     preview_alias_name,
     read_native_bindings,
+    read_preview_default,
 )
 from apprc.distribution.runtime._native_product import (
     check_other_product_paths,
@@ -765,8 +766,8 @@ def _preview_update_target(
     expected_regular: NativeBinding,
     expected_preview: NativeBinding | None,
     manager: InstallationManager,
-) -> tuple[InstallationManager, NativeBinding, tuple[UUID, str]]:
-    """Resolve a managed Preview and capture its verified update revision."""
+) -> tuple[InstallationManager, NativeBinding, tuple[UUID, str], bool]:
+    """Resolve a managed Preview and capture its verified revision and policy."""
     from apprc.distribution.runtime.installation._commands import (
         command_filename,
     )
@@ -817,6 +818,7 @@ def _preview_update_target(
             )
         with zipfile.ZipFile(executable) as archive:
             regular, preview = read_native_bindings(archive)
+            preview_default = read_preview_default(archive)
         if (
             regular.identity != expected_regular.identity
             or regular.command_name != expected_regular.command_name
@@ -827,7 +829,7 @@ def _preview_update_target(
             raise InstallationError(
                 "The recorded preview launcher belongs to a different product."
             )
-    return target, preview, expected
+    return target, preview, expected, preview_default
 
 
 def _install_from_launcher(

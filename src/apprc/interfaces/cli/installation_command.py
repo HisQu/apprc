@@ -76,11 +76,21 @@ def update_command(
             help="Select a published release by tag, package version, or Windows product version.",
         ),
     ] = None,
+    allow_downgrade: Annotated[
+        bool,
+        typer.Option(
+            "--allow-downgrade",
+            help="Acknowledge an unattended Preview downgrade with --version and --yes.",
+        ),
+    ] = False,
 ) -> None:
     """Update the registered release or editable checkout."""
     from zipfile import ZipFile
 
-    from apprc.distribution.models import read_native_bindings
+    from apprc.distribution.models import (
+        read_native_bindings,
+        read_preview_default,
+    )
     from apprc.distribution.runtime._update_handoff import (
         EditableUpdateRetryError,
     )
@@ -101,8 +111,20 @@ def update_command(
             if not cli_confirm(message, default=False):
                 raise typer.Abort()
 
+    def confirm_downgrade(message: str) -> None:
+        if allow_downgrade:
+            typer.echo(message, err=True)
+        elif assume_yes or not sys.stdin.isatty():
+            raise click.ClickException(
+                f"{message} Rerun interactively or add --allow-downgrade and --yes."
+            )
+        elif not cli_confirm(f"{message} Continue?", default=False):
+            raise typer.Abort()
+
     try:
         regular_app_id = None
+        preview_default = False
+        is_preview = False
         expected_target = None
         manager = context.manager
         if preview and binding is None:
@@ -123,6 +145,8 @@ def update_command(
                 )
             with ZipFile(executable) as archive:
                 regular, preview_binding = read_native_bindings(archive)
+                if not preview and binding.identity != regular.identity:
+                    preview_default = read_preview_default(archive)
             regular_app_id = regular.identity.app_id
             if preview:
                 options = context.runtime_options
@@ -134,9 +158,19 @@ def update_command(
                     raise click.ClickException(
                         "Preview uses fixed native application paths."
                     )
-                manager, binding, expected_target = _preview_update_target(
-                    regular, preview_binding, manager
-                )
+                (
+                    manager,
+                    binding,
+                    expected_target,
+                    preview_default,
+                ) = _preview_update_target(regular, preview_binding, manager)
+            is_preview = binding.identity != regular.identity
+        if allow_downgrade and (
+            not is_preview or release_selector is None or not assume_yes
+        ):
+            raise click.ClickException(
+                "--allow-downgrade requires a managed Preview target, --version, and --yes."
+            )
         group = (
             binding.maintenance_group_name
             if binding is not None
@@ -149,6 +183,8 @@ def update_command(
             maintenance_group=group,
             confirm=confirm,
             release_selector=release_selector,
+            preview_default=preview_default and is_preview,
+            confirm_downgrade=confirm_downgrade if is_preview else None,
             **(
                 {"expected_target": expected_target}
                 if expected_target is not None

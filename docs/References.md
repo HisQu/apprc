@@ -351,7 +351,7 @@ and lifecycle hooks.
 | `bootstrap-env-prefix` | Distinct prefix for the preview declaration. |
 | `display-name` | Optional display name. Defaults to the preview app ID. |
 | `install-next-step` | Optional completion text for a persistent preview. |
-| `default-for-beta-rc` | Optional boolean. When enabled, launching a beta or release candidate setup directly selects the preview. |
+| `default-for-beta-rc` | Optional boolean. When enabled, launching a beta or release candidate setup directly selects Preview, and Preview updates select from beta and release candidate releases by default. |
 | `short-alias` | Defaults to `true`. A name ending in `-preview` also gets a managed `-p` alias when available. Set to `false` to opt out. |
 
 Use `--preview/-p` to leave the preview installed or `--smoke/-s` to install,
@@ -368,17 +368,25 @@ and [author guidance for running both identities](Development.md#verify-an-opted
 | --- | --- |
 | `<app> app update` | Update the ready installation selected by the installed command. Applications with a custom maintenance group use that group in place of `app`. |
 | `<app> update` | Root alias enabled by default. Set `AppRC(update_alias=False)` to reserve the root name for the host. |
-| `--version VERSION`, `-v VERSION` | Select a published release by exact GitHub tag, package version, or Windows numeric version. Applies to release installations. With no selector, updates use the latest stable release. |
+| `--version VERSION`, `-v VERSION` | Select a published release by exact GitHub tag, package version, or Windows numeric version. Applies to release installations. With no selector, opted-in Preview updates use the highest published beta or release candidate. Other release installations use the latest stable release. |
 | `update --preview` | Update the existing managed preview through either update spelling. The update uses the preview's saved installation and release source. |
 | `app install --preview --version VERSION` | From a managed application, install the selected published release as Preview. The version option uses the same tag and version lookup as update. An existing preview follows normal setup replacement confirmation. |
-| `--yes`, `-y` | Apply an available update without prompting. |
+| `--yes`, `-y` | Apply an available update without prompting. An unattended Preview downgrade also requires `--allow-downgrade`. |
+| `--allow-downgrade` | Acknowledge a downgrade for an unattended Preview update. Requires a managed Preview target, `--version`, and `--yes`. |
 | `RELEASE_REPO_OLIS`, `--olis-repo`, `RELEASE_PUBLIC` | Authoring inputs that select the optional release source embedded in new native setups. |
 
 Managed updates compare the active package version and source snapshot with
 the verified candidate. The same version and source is current. Changed
 source at the same version requires the publisher to bump the version.
-Older candidates leave the active installation in place. Preview uses the
-same release source and updates the preview identity. AppRC first looks up the
+Automatic Preview updates select published prereleases with canonical
+`vX.Y.ZbN` and `vX.Y.ZrcN` tags, ordered by package version. If no newer
+Preview release exists, the active installation stays in place. With an
+explicit version, AppRC accepts a matching stable or prerelease setup for
+the selected Preview identity. Downgrades require separate Preview consent
+because the older build may be unable to open retained data. Regular updates
+reject older candidates.
+
+For an explicit version, AppRC first looks up the
 input as an exact published tag. If GitHub reports it missing, AppRC tries
 normalized Python and SemVer tag spellings and decodes Windows version numbers.
 Within each normalized spelling, AppRC tries the tag with a leading `v` first.

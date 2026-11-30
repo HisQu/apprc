@@ -474,6 +474,108 @@ def test_release_version_resolves_before_downloading_assets(
     assert len(looked_up) == len(set(looked_up))
 
 
+@pytest.mark.parametrize("public", [True, False])
+@pytest.mark.parametrize(
+    ("outcome", "expected"),
+    [
+        ("valid", "v2.0.0rc2"),
+        ("next-target", "v2.1.0b1"),
+        ("empty", None),
+        ("invalid", None),
+        ("unavailable", None),
+    ],
+)
+def test_preview_release_selection_follows_published_versions(
+    monkeypatch: pytest.MonkeyPatch,
+    public: bool,
+    outcome: str,
+    expected: str | None,
+) -> None:
+    def release(
+        tag: str, *, draft: bool = False, prerelease: bool = True
+    ) -> dict[str, object]:
+        return {"tag_name": tag, "draft": draft, "prerelease": prerelease}
+
+    pages: list[list[dict[str, object]]] = [
+        [
+            release("v19.0.0", prerelease=False),
+            release("v12.0.0rc1", draft=True),
+            release("v11.0.0b1", prerelease=False),
+            release("v10.0.0a9"),
+            release("v9.0.0-rc.1"),
+            release("v2.0.0b10"),
+        ],
+        [release("v2.0.0rc2"), release("v2.0.0b2"), release("v2.0.0rc1")],
+    ]
+    if outcome == "next-target":
+        pages[0].append(release("v2.1.0b1"))
+    elif outcome == "empty":
+        pages = [[]]
+    elif outcome == "invalid":
+        pages[1].append({"tag_name": "v5.0.0rc1", "draft": "false"})
+
+    class Response(BytesIO):
+        def __init__(self, data: bytes, *, has_next: bool) -> None:
+            super().__init__(data)
+            self.headers = Message()
+            if has_next:
+                self.headers["Link"] = (
+                    '<https://api.github.com/repos/author/app/releases?page=2>; rel="next", '
+                    '<https://api.github.com/repos/author/app/releases?page=2>; rel="last"'
+                )
+
+    requested: list[str] = []
+
+    def open_page(request: Request, *, timeout: int) -> Response:
+        requested.append(request.full_url)
+        page = len(requested)
+        if outcome == "unavailable" and page == 2:
+            raise URLError("unavailable")
+        return Response(
+            json.dumps(pages[page - 1]).encode(), has_next=page < len(pages)
+        )
+
+    def run(
+        args: list[str], **_kwargs: object
+    ) -> subprocess.CompletedProcess[bytes]:
+        assert args == [
+            "gh",
+            "api",
+            "--hostname",
+            "github.com",
+            "--paginate",
+            "--slurp",
+            "repos/author/app/releases?per_page=100",
+        ]
+        if outcome == "unavailable":
+            raise subprocess.CalledProcessError(1, args)
+        return subprocess.CompletedProcess(
+            args, 0, stdout=json.dumps(pages).encode()
+        )
+
+    monkeypatch.setattr(_release_assets, "urlopen", open_page)
+    monkeypatch.setattr(
+        _release_assets.shutil, "which", lambda *_a, **_kw: "gh"
+    )
+    monkeypatch.setattr(_release_assets.subprocess, "run", run)
+    source = GitHubReleaseSource("author/app", public)
+
+    if outcome in {"invalid", "unavailable"}:
+        with pytest.raises(ValueError, match="Could not list Preview releases"):
+            _release_assets.select_preview_release(source, {})
+    else:
+        result = _release_assets.select_preview_release(source, {})
+        assert result == (
+            None if expected is None else (expected, Version(expected))
+        )
+    if public:
+        assert requested == [
+            f"https://api.github.com/repos/author/app/releases?per_page=100&page={page}"
+            for page in range(1, len(pages) + 1)
+        ]
+
+
+@pytest.mark.parametrize("preview", [False, True])
 @pytest.mark.parametrize(
     (
         "version",
@@ -488,6 +590,8 @@ def test_release_version_resolves_before_downloading_assets(
         ("0.9", False, None, None, "older than installed"),
         ("2.0", True, None, None, ""),
         ("0.9rc1", False, "older/v0.9rc1", None, "older than installed"),
+        ("0.9", False, "v0.9", None, "older than installed"),
+        ("2.0", True, "v2.0", None, ""),
         ("2.0rc1", True, "preview/v2.0rc1", None, ""),
         ("2.0.0rc1", True, "2.0.0.301", "2.0.0rc1", ""),
         (
@@ -509,6 +613,7 @@ def test_managed_update_compares_verified_binding_to_active_runtime(
     release_selector: str | None,
     resolved: str | None,
     error: str,
+    preview: bool,
 ) -> None:
     directory, runtime = managed_installation(tmp_path)
     manager = InstallationManager(
@@ -535,6 +640,15 @@ def test_managed_update_compares_verified_binding_to_active_runtime(
         if changed
         else runtime.source,
     )
+    regular = replace(
+        candidate, identity=replace(candidate.identity, app_id="regular-app")
+    )
+    if (
+        preview
+        and release_selector is not None
+        and error == "older than installed"
+    ):
+        error = ""
     setup = tmp_path / "setup"
     setup.touch()
     selections: list[str | None] = []
@@ -562,7 +676,9 @@ def test_managed_update_compares_verified_binding_to_active_runtime(
     monkeypatch.setattr(
         update,
         "_inspect_native_products",
-        lambda *_args, **_kwargs: (candidate, None),
+        lambda *_args, **_kwargs: (
+            (regular, candidate) if preview else (candidate, None)
+        ),
     )
     monkeypatch.setattr(update.platform, "machine", lambda: "x86_64")
     confirmed: list[str] = []
@@ -580,10 +696,13 @@ def test_managed_update_compares_verified_binding_to_active_runtime(
         return update.update_application(
             manager,
             binding=binding,
-            regular_app_id=record.identity.app_id,
+            regular_app_id=regular.identity.app_id
+            if preview
+            else record.identity.app_id,
             maintenance_group="app",
             confirm=confirmed.append,
             release_selector=release_selector,
+            confirm_downgrade=confirmed.append if preview else None,
         )
 
     if error:
@@ -598,7 +717,11 @@ def test_managed_update_compares_verified_binding_to_active_runtime(
         assert f"from {runtime.version} to {version}" in confirmed[0]
         if release_selector is not None:
             assert tag in confirmed[0]
+        if Version(version) < Version("1.0"):
+            assert confirmed[0].startswith("Downgrade ")
+            assert "existing Preview data" in confirmed[0]
     if applied:
+        assert ("--preview" in applied[0]["command"]) is preview
         assert "--apprc-update-revision" in applied[0]["command"]
         assert applied[0]["command"][0] == str(setup)
 

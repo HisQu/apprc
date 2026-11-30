@@ -763,7 +763,10 @@ existing regular installation, then use `--regular` to select Regular
 explicitly. Guided managed validation and Source Builds select Regular for
 setups carrying this policy. Exercise release-selected Preview install and
 update through the installed regular command, and compare both installation
-records before and after the operation.
+records before and after the operation. With this default enabled, test
+`update --preview` and the direct Preview update command with beta and release
+candidate releases available. Exercise a deliberate Preview downgrade with
+disposable data and verify the saved resource paths after activation.
 
 ### Choose a default action for an installed command
 

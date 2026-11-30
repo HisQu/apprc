@@ -1287,6 +1287,81 @@ def test_update_command_routes_share_confirmation(
 
 
 @pytest.mark.parametrize(
+    ("flags", "answer", "interactive", "applies"),
+    [
+        ([], "\n", True, False),
+        ([], "n\n", True, False),
+        ([], "y\n", True, True),
+        ([], "", False, False),
+        (["--yes"], "", False, False),
+        (["--allow-downgrade", "--yes"], "", False, True),
+        (["--allow-downgrade"], "y\n", True, False),
+    ],
+)
+def test_preview_downgrade_requires_separate_consent(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    flags: list[str],
+    answer: str,
+    interactive: bool,
+    applies: bool,
+) -> None:
+    from types import SimpleNamespace
+    from zipfile import ZipFile
+
+    from apprc.distribution import models
+    from apprc.distribution.runtime import _manager, update
+    from apprc.interfaces.cli import installation_command
+
+    regular = SimpleNamespace(identity=SimpleNamespace(app_id="regular"))
+    preview = SimpleNamespace(identity="preview", maintenance_group_name="app")
+    launcher = tmp_path / "launcher"
+    with ZipFile(launcher, "w"):
+        pass
+    context = SimpleNamespace(
+        native_binding=preview,
+        manager=object(),
+        _native_manager_executable=launcher,
+    )
+    monkeypatch.setattr(installation_command, "_inspection", lambda _: context)
+    monkeypatch.setattr(
+        models, "read_native_bindings", lambda _: (regular, preview)
+    )
+    monkeypatch.setattr(_manager, "_owned_manager_invocation", lambda *_: True)
+    monkeypatch.setattr(
+        installation_command,
+        "sys",
+        SimpleNamespace(stdin=SimpleNamespace(isatty=lambda: interactive)),
+    )
+    applied: list[str] = []
+    warning = "Downgrade Preview? Older versions may not open existing data."
+
+    def update_fixture(
+        *_args: object,
+        confirm_downgrade: Callable[[str], None],
+        **_kwargs: object,
+    ) -> int:
+        confirm_downgrade(warning)
+        applied.append("downgraded")
+        return 0
+
+    monkeypatch.setattr(update, "update_application", update_fixture)
+    args = ["app", "update", "--version", "1.0", *flags]
+    result = CliRunner().invoke(_app(args=args), args, input=answer)
+    assert bool(applied) is applies
+    assert (result.exit_code == 0) is applies
+    if "--allow-downgrade" in flags and "--yes" not in flags:
+        assert (
+            "requires a managed Preview target"
+            in Text.from_ansi(result.output).plain
+        )
+    elif interactive:
+        assert "[y/N]" in Text.from_ansi(result.output).plain
+    else:
+        assert warning in Text.from_ansi(result.output).plain
+
+
+@pytest.mark.parametrize(
     ("default", "answer", "accepted", "color", "no_color", "err"),
     [
         (False, "\n", False, True, None, False),

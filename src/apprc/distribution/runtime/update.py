@@ -32,6 +32,7 @@ from apprc.distribution._release_assets import (
     DownloadedReleaseSetup,
     _inspect_native_products,
     download_release_setup,
+    select_preview_release,
 )
 from apprc.distribution.runtime._process_waiter import update_process_identities
 from apprc.distribution.runtime._update_handoff import (
@@ -85,6 +86,7 @@ def _verified_release_candidate(
     regular_app_id: str,
     release_selector: str | None,
     expected_regular: NativeBinding | None = None,
+    preview_release: tuple[str, Version] | None = None,
 ) -> tuple[DownloadedReleaseSetup, NativeBinding, Version, bool]:
     """Download one release and verify its package and intended product."""
     from packaging.version import InvalidVersion, Version
@@ -114,6 +116,7 @@ def _verified_release_candidate(
         directory=stage,
         environment=environment,
         selector=release_selector,
+        preview_release=preview_release,
     )
     setup = download.path
     regular, preview = _inspect_native_products(
@@ -156,7 +159,7 @@ def _verified_release_candidate(
         ):
             raise InstallationError(
                 f"Release {download.tag!r} contains version {candidate.version}, "
-                f"expected {download.version} for {release_selector!r}."
+                f"expected {download.version} for {release_selector or download.tag!r}."
             )
     return download, candidate, next_version, is_preview
 
@@ -229,6 +232,8 @@ def _managed_update(
     *,
     regular_app_id: str,
     release_selector: str | None,
+    preview_default: bool,
+    confirm_downgrade: Callable[[str], None] | None,
 ) -> bool:
     from packaging.version import InvalidVersion, Version
 
@@ -239,14 +244,6 @@ def _managed_update(
         raise InstallationError(
             "The manager binding differs from the installed product."
         )
-    download, candidate, next_version, is_preview = _verified_release_candidate(
-        binding,
-        stage,
-        environment,
-        regular_app_id=regular_app_id,
-        release_selector=release_selector,
-    )
-    setup = download.path
     if active.version is None:
         raise InstallationError("The installed runtime version is unavailable.")
     try:
@@ -255,23 +252,55 @@ def _managed_update(
         raise InstallationError(
             "The installed or publisher version is invalid."
         ) from error
-    if next_version < current_version:
-        raise InstallationError(
-            f"Published version {candidate.version} is older than installed {active.version}."
+    preview_release = None
+    if preview_default and release_selector is None and binding.release_source:
+        preview_release = select_preview_release(
+            binding.release_source, environment
         )
-    if next_version == current_version:
+        if preview_release is None or preview_release[1] < current_version:
+            print(
+                f"No newer Preview release is available (installed {active.version})."
+            )
+            return False
+    download, candidate, next_version, is_preview = _verified_release_candidate(
+        binding,
+        stage,
+        environment,
+        regular_app_id=regular_app_id,
+        release_selector=release_selector,
+        preview_release=preview_release,
+    )
+    setup = download.path
+    if next_version < current_version:
+        if (
+            not is_preview
+            or release_selector is None
+            or confirm_downgrade is None
+        ):
+            raise InstallationError(
+                f"Published version {candidate.version} is older than installed {active.version}."
+            )
+        confirm_downgrade(
+            f"Downgrade {record.command_name} from {active.version} to "
+            f"{candidate.version} (release {download.tag!r})? "
+            "The older version may be unable to open your existing Preview data."
+        )
+    elif next_version == current_version:
         if candidate.source != active.source:
             raise InstallationError(
                 f"The published source changed at version {active.version}. The publisher must bump the version."
             )
         print(f"Already up to date ({active.version}).")
         return False
-    release = (
-        f" (release {download.tag!r})" if release_selector is not None else ""
-    )
-    confirm(
-        f"Update {record.command_name} from {active.version} to {candidate.version}{release}?"
-    )
+    else:
+        release = (
+            f" (release {download.tag!r})"
+            if release_selector is not None or preview_release is not None
+            else ""
+        )
+        confirm(
+            f"Update {record.command_name} from {active.version} to {candidate.version}{release}?"
+        )
     if os.name != "nt":
         setup.chmod(0o700)
     work["setup_digest"] = download.digest
@@ -576,6 +605,8 @@ def update_application(
     confirm: Callable[[str], None],
     release_selector: str | None = None,
     expected_target: tuple[UUID, str] | None = None,
+    preview_default: bool = False,
+    confirm_downgrade: Callable[[str], None] | None = None,
 ) -> int:
     """Update the ready installation associated with this command."""
     observed = manager.inspect()
@@ -684,6 +715,8 @@ def update_application(
                 confirm,
                 regular_app_id=regular_app_id or binding.identity.app_id,
                 release_selector=release_selector,
+                preview_default=preview_default,
+                confirm_downgrade=confirm_downgrade,
             ):
                 return 0
         if os.name == "nt":

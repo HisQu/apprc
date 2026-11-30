@@ -101,6 +101,24 @@ def _authorized_existing(
     return True
 
 
+def replace_published_command(staged: Path, destination: Path) -> None:
+    """Replace a command and annotate Windows errors that can mean it is in use.
+
+    :param staged: Staged command or link ready for publication.
+    :param destination: Installed command being replaced.
+    """
+    try:
+        os.replace(staged, destination)
+    except PermissionError as error:
+        if getattr(error, "winerror", None) in {5, 32}:
+            error.add_note(
+                f"Could not replace command {destination}. Stop any running "
+                "application processes, including servers, and retry. "
+                "If the error persists, check permissions."
+            )
+        raise
+
+
 def publish_global_command(
     command: Path,
     source: Path,
@@ -134,7 +152,7 @@ def publish_global_command(
         try:
             temporary.symlink_to(target)
             created_link = True
-            os.replace(temporary, command)
+            replace_published_command(temporary, command)
         finally:
             if created_link:
                 temporary.unlink(missing_ok=True)
@@ -152,16 +170,7 @@ def publish_global_command(
                 shutil.copyfileobj(origin, stream)
                 stream.flush()
                 os.fsync(stream.fileno())
-            try:
-                os.replace(temporary, command)
-            except PermissionError as error:
-                if getattr(error, "winerror", None) == 5:
-                    error.add_note(
-                        f"Could not replace global command {command}. Stop any "
-                        "running application processes, including servers, and retry. "
-                        "If the error persists, check permissions."
-                    )
-                raise
+            replace_published_command(temporary, command)
         finally:
             temporary.unlink(missing_ok=True)
         digest = content_digest

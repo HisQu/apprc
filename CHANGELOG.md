@@ -99,6 +99,9 @@ This changelog follows Keep a Changelog 2.0.0 and Semantic Versioning 2.0.0.
 
 ### 🐛 Fixed
 
+- When Windows denies replacement of an installed launcher, explain that
+  running application processes, including servers, should be stopped before retrying.
+
 ### 🔒 Security
 
 <br>

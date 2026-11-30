@@ -1479,7 +1479,9 @@ demo app update
 An available release update or an editable checkout refresh asks for
 confirmation. Add `--yes` for an unattended run. On Windows the command may
 hand work to a helper while the original launcher closes. Read the helper or
-setup output for the final result.
+setup output for the final result. If Windows denies access while replacing the
+installed command, stop any running instances and background servers, then
+retry the update.
 
 A Regular release installation uses the latest stable release from the
 publisher's configured GitHub repository by default. For Preview release

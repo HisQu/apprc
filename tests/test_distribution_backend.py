@@ -37,6 +37,7 @@ from apprc.distribution.runtime.backend import runtime_environment
 from apprc.distribution.runtime import _os_integration
 from apprc.distribution.runtime._command_publication import (
     _persist_publication_image,
+    _publish_stable_command,
     _restore_pending_publication,
     check_owned_stable_command,
 )
@@ -920,19 +921,30 @@ def test_uninstall_registry_capture_uses_exact_typed_ownership(
         assert windows_registry.keys[key_path].values == before
 
 
+@pytest.mark.parametrize(
+    "publish_command",
+    [_publish_stable_command, _os_integration.publish_global_command],
+    ids=["installed-launcher", "global-command"],
+)
+@pytest.mark.parametrize("winerror", [5, 32])
 def test_windows_command_replacement_denial_explains_running_processes(
-    tmp_path, monkeypatch
+    tmp_path, monkeypatch, publish_command, winerror
 ):
-    from types import SimpleNamespace
-    import os
-
     source = tmp_path / "source.exe"
     source.write_bytes(b"command")
     destination = tmp_path / "app.exe"
+    destination.write_bytes(b"existing command")
+    prior = OwnedOutput(
+        "command",
+        str(destination),
+        hashlib.sha256(b"existing command").hexdigest(),
+    )
+    error = PermissionError("access denied")
+    error.winerror = winerror
 
-    def deny(*args):
-        error = PermissionError("access denied")
-        error.winerror = 5
+    def deny(staged, target):
+        assert staged.read_bytes() == b"command"
+        assert target == destination
         raise error
 
     monkeypatch.setattr(
@@ -943,8 +955,13 @@ def test_windows_command_replacement_denial_explains_running_processes(
         ),
     )
     with pytest.raises(PermissionError) as captured:
-        _os_integration.publish_global_command(destination, source)
-    assert "running application processes" in " ".join(captured.value.__notes__)
+        publish_command(destination, source, previous=(prior,))
+    assert captured.value is error
+    notes = " ".join(captured.value.__notes__)
+    assert str(destination) in notes
+    assert "running application processes" in notes
+    assert destination.read_bytes() == b"existing command"
+    assert not list(tmp_path.glob("*.apprc-tmp"))
 
 
 @pytest.mark.parametrize("failure", [None, 1, 2, 4, 5])

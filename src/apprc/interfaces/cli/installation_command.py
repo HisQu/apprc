@@ -145,7 +145,8 @@ def update_command(
                 )
             with ZipFile(executable) as archive:
                 regular, preview_binding = read_native_bindings(archive)
-                preview_default = read_preview_default(archive)
+                if not preview and binding.identity != regular.identity:
+                    preview_default = read_preview_default(archive)
             regular_app_id = regular.identity.app_id
             if preview:
                 options = context.runtime_options
@@ -157,9 +158,12 @@ def update_command(
                     raise click.ClickException(
                         "Preview uses fixed native application paths."
                     )
-                manager, binding, expected_target = _preview_update_target(
-                    regular, preview_binding, manager
-                )
+                (
+                    manager,
+                    binding,
+                    expected_target,
+                    preview_default,
+                ) = _preview_update_target(regular, preview_binding, manager)
             is_preview = binding.identity != regular.identity
         if allow_downgrade and (
             not is_preview or release_selector is None or not assume_yes

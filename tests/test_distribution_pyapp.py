@@ -1617,7 +1617,7 @@ def test_native_preview_and_smoke_preserve_regular_installation(
         "rc",
         beta_metadata.replace("2.0.0b1", "2.0.0rc1", 1).replace(
             "default-for-beta-rc = true",
-            "default-for-beta-rc = true\nshort-alias = false",
+            "short-alias = false",
         ),
     )
     stable_release = build_release(
@@ -1626,7 +1626,7 @@ def test_native_preview_and_smoke_preserve_regular_installation(
     gh = commands / "gh"
     gh.write_text(
         f"#!{sys.executable}\n"
-        "import json, shutil, sys\n"
+        "import json, os, shutil, sys\n"
         "from pathlib import Path\n"
         "args = sys.argv[1:]\n"
         "tag = args[-1].rsplit('/', 1)[-1]\n"
@@ -1635,7 +1635,8 @@ def test_native_preview_and_smoke_preserve_regular_installation(
         "def release(tag):\n"
         " return {'tag_name': tag, 'draft': False, 'prerelease': tag != 'v2.0.0'}\n"
         "if args[0] == 'api' and '--paginate' in args:\n"
-        " print(json.dumps([[release(tag) for tag in releases]]))\n"
+        " tags = ['v2.0.0b1'] if os.environ.get('APPRC_FIXTURE_BETA_ONLY') else releases\n"
+        " print(json.dumps([[release(tag) for tag in tags]]))\n"
         "elif args[0] == 'api':\n"
         " if tag not in releases:\n"
         "  print('HTTP/2.0 404 Not Found\\n\\n{}')\n"
@@ -1707,23 +1708,35 @@ def test_native_preview_and_smoke_preserve_regular_installation(
         *install_flags,
     )
     assert reset.returncode == 0, reset.stdout + reset.stderr
+    current = invoke(
+        regular_command,
+        "update",
+        "--preview",
+        "--yes",
+        APPRC_FIXTURE_BETA_ONLY="1",
+    )
+    assert current.returncode == 0, current.stdout + current.stderr
+    assert "Already up to date" in current.stdout
+    manifest = beta_release / "SHA256SUMS"
+    original_manifest = manifest.read_text(encoding="ascii")
+    manifest.write_text("0" * 64 + original_manifest[64:], encoding="ascii")
+    before_bad_checksum = preview_authority.read_bytes()
+    invalid = invoke(
+        regular_command,
+        "update",
+        "--preview",
+        "--yes",
+        APPRC_FIXTURE_BETA_ONLY="1",
+    )
+    assert invalid.returncode != 0
+    assert "does not match its release checksum" in invalid.stderr
+    assert preview_authority.read_bytes() == before_bad_checksum
+    manifest.write_text(original_manifest, encoding="ascii")
     updated = invoke(regular_command, "update", "--preview", "--yes")
     assert updated.returncode == 0, updated.stdout + updated.stderr
     assert _record(preview_dir)["active_runtime"]["version"] == "2.0.0rc1"
     assert not os.path.lexists(preview_alias)
     assert preview_sentinel.read_text() == "preview data"
-    current = invoke(regular_command, "update", "--preview", "--yes")
-    assert current.returncode == 0, current.stdout + current.stderr
-    assert "Already up to date" in current.stdout
-    manifest = rc_release / "SHA256SUMS"
-    original_manifest = manifest.read_text(encoding="ascii")
-    manifest.write_text("0" * 64 + original_manifest[64:], encoding="ascii")
-    before_bad_checksum = preview_authority.read_bytes()
-    invalid = invoke(regular_command, "update", "--preview", "--yes")
-    assert invalid.returncode != 0
-    assert "does not match its release checksum" in invalid.stderr
-    assert preview_authority.read_bytes() == before_bad_checksum
-    manifest.write_text(original_manifest, encoding="ascii")
 
     stable = invoke(
         regular_command, "update", "--preview", "--version", "v2.0.0", "--yes"
@@ -1775,6 +1788,17 @@ def test_native_preview_and_smoke_preserve_regular_installation(
     )
     assert _record(regular_dir)["active_runtime"]["version"] == "2.0.0rc1"
     assert preview_authority.read_bytes() == preview_before_regular_update
+    assert sentinel.read_bytes() == b"personal data"
+
+    # > The Regular launcher opts out, but the installed Preview still opts in.
+    regular_after_update = regular_authority.read_bytes()
+    cross_update = invoke(regular_command, "update", "--preview", "--yes")
+    assert cross_update.returncode == 0, (
+        cross_update.stdout + cross_update.stderr
+    )
+    assert _record(preview_dir)["active_runtime"]["version"] == "2.0.0rc1"
+    assert preview_sentinel.read_text() == "preview data"
+    assert regular_authority.read_bytes() == regular_after_update
     assert sentinel.read_bytes() == b"personal data"
 
     # > A legacy setup may choose a custom regular root after preview installs.

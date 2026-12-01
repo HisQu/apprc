@@ -943,7 +943,7 @@ and data. The AppRC SDK can also supply settings and paths to apps delivered
 with another packaging tool.
 
 | Tool | How it delivers the app | Where AppRC helps | When to choose this tool |
-| :--- | :--- | :--- |
+| :--- | :--- | :--- | :--- |
 | [Briefcase](https://briefcase.beeware.org/en/stable/) | Builds platform-specific packages such as Windows MSI installers and macOS app bundles. | Use the same settings, editors, and diagnostics in a registered checkout and the app users install. | Your distribution channel requires a specific package format or mobile target. |
 | [PyInstaller](https://pyinstaller.org/en/stable/operating-mode.html) or [Nuitka](https://nuitka.net/user-documentation/user-manual.html) | PyInstaller bundles Python and dependencies. Nuitka compiles Python code and offers standalone and one-file builds. | Keep an inspectable Python environment. Setup installs from the app's lockfile and can reuse uv's dependency cache. | Users need a bundle that runs without fetching Python packages at install time. |
 | [Pinokio](https://desktop.pinokio.co/docs/README.md) | Provides a shared local launcher that discovers apps and runs their install and launch scripts. | Give each app its own setup and command. AppRC keeps a record of its files so users can review what uninstall removes. | Users want to discover and launch several local apps from one place. |
@@ -955,8 +955,10 @@ with another packaging tool.
 > **Release and platform scope.** The matrices describe AppRC `main`.
 > Check the SDK or setup version you ship. Release setup may need network
 > access or package credentials. Checksums verify download integrity.
-> CI runs on Ubuntu, with [Windows and macOS installation validation](https://github.com/HisQu/apprc/issues/49)
-> deferred. See [release context](../README.md#release-context-and-upgrades).
+> CI runs on Ubuntu. The maintainer reports ongoing manual
+> [Windows installation validation](https://github.com/HisQu/apprc/issues/49#issuecomment-7309777829),
+> including for `v0.39.2b1`. macOS installation validation remains deferred.
+> See [release context](../README.md#release-context-and-upgrades).
 
 ## Why AppRC is especially useful for coding agents
 

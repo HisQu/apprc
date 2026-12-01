@@ -31,11 +31,15 @@
   - [Four installation routes](#four-installation-routes)
   - [Who prepares and runs the application](#who-prepares-and-runs-the-application)
   - [Activation, repair, and rollback](#activation-repair-and-rollback)
+- [Choose tools for local Python applications](#choose-tools-for-local-python-applications)
+  - [Why AppRC? Comparison with other distribution tools](#why-apprc-comparison-with-other-distribution-tools)
+  - [Why AppRC is especially useful for coding agents](#why-apprc-is-especially-useful-for-coding-agents)
+  - [How AppRC fits disposable software](#how-apprc-fits-disposable-software)
 
 This page explains typed settings, independent application paths, optional
 workspaces, configuration tools, and application-owned maintenance operations.
 A small application can use settings alone or declare one path such as cache.
-The final chapter explains how a host application can then reuse those same
+The installation chapter explains how a host application can reuse those same
 declarations when it publishes an installer.
 
 
@@ -853,3 +857,141 @@ after activation leaves B selected and is reported separately. Application
 callbacks own database compatibility and external side effects. Use the
 [recovery procedure](How-To-User-Guides.md#inspect-or-repair-installation)
 and [record reference](References.md#installationmanager) for exact behavior.
+
+
+<br>
+
+# Choose tools for local Python applications
+
+## Why AppRC? Comparison with other distribution tools
+
+> [!TIP]
+> **Best fit for AppRC.** You have a local Python app that people need to
+> install, configure, update, and eventually remove. Its settings and files
+> need to survive a runtime replacement.
+
+[Setup options](#choose-your-apprc-setup) ·
+[Lifecycle comparison](#compare-the-app-lifecycle) ·
+[Delivery models](#compare-delivery-models) ·
+[Coding agents](#why-apprc-is-especially-useful-for-coding-agents) ·
+[Disposable software](#how-apprc-fits-disposable-software)
+
+### Choose your AppRC setup
+
+The **SDK alone** adds selected capabilities to an existing app.
+An **editable installation** registers a checkout you still develop.
+A **release installation** provisions an AppRC-managed runtime from setup.
+See [Optional capabilities](#optional-capabilities) and [installation routes](#four-installation-routes).
+
+| Capability | SDK alone | Editable installation | Release installation |
+| :--- | :--- | :--- | :--- |
+| **[Typed settings](#config-sections-and-fields)** | Layered values, validation, provenance | Same declaration | Same declaration |
+| **[Settings editors](#inspect-and-edit-configuration)** | Opt-in CLI, Textual, Gradio | Same choices | Same choices |
+| **[Local resources](#installation)** | Opt-in config, appdata, cache, state | Recorded placement | Placement retained on update |
+| **[Python environment](#who-prepares-and-runs-the-application)** | Your environment | Existing checkout and environment | Locked, managed environment |
+| **[Native and one-line setup](#four-installation-routes)** | N/A | N/A | Snapshot + `uv.lock`, optional one-line installer |
+| **[Command and shortcuts](How-To-User-Guides.md#run-the-installed-application)** | Your entry point | Registered command, optional shortcut | Stable command, optional shortcut |
+| **[Diagnostics](How-To-User-Guides.md#inspect-or-repair-installation)** | Paths and doctor with CLI enabled | Checkout and registration checks | Independent runtime checks |
+| **[Update and recovery](References.md#application-update)** | Your workflow | Git and uv checkout refresh | Validate, activate, or recover runtime |
+| **[Side-by-side Preview](References.md#preview-identity)** | N/A | N/A | Opt-in identity, command, and resources |
+| **[Uninstall](How-To-User-Guides.md#remove-a-managed-program)** | Remove SDK package | Dry run, keep checkout and environment by default | Dry run, optional configuration retention |
+
+<details>
+
+<summary>Settings, paths, and setup details</summary>
+
+**Settings and files.** Save user preferences and secrets, apply workspace
+overrides, and choose native paths or a single resource root. Workspaces
+remain user-controlled. Apps can supply backup, restore, and cleanup
+handlers. See [Application paths](#application-paths) and [Maintenance](#maintenance).
+
+**Release setup.** PyApp starts the installer runtime and uv syncs the locked
+dependencies. A one-line installer checks the setup against `SHA256SUMS`.
+Windows installs can appear in Installed apps. A Preview smoke test installs,
+checks, and removes a fresh Preview. See [how installation works](#how-application-installation-works)
+and [Preview and smoke testing](How-To-User-Guides.md#install-a-preview-or-run-a-smoke-test).
+
+</details>
+
+### Compare the app lifecycle
+
+**Project-defined** marks behavior supplied by the app or an additional tool.
+
+| Responsibility | **AppRC** | [uv](https://docs.astral.sh/uv/guides/tools/) alone | [PyApp](https://ofek.dev/pyapp/latest/runtime/) alone |
+| :--- | :--- | :--- | :--- |
+| **Python environment** | **Locked uv environment from setup** | Project lock and sync | Runtime bootstrap |
+| **Settings and app-owned files** | **Typed settings, editors, ownership records** | Project-defined | Project-defined |
+| **Checkout as an installed app** | **Register the checkout's existing environment** | [Editable tool install](https://docs.astral.sh/uv/reference/cli/#uv-tool-install) in a tool environment | Project-defined |
+| **Update and recover** | **Validate before activation, recover via stable command** | Tool upgrade or reinstall | `self update` and `self restore` |
+| **Try and remove** | **Separate Preview, reviewed removal, keep-config option** | Tool uninstall | `self remove` |
+
+### Compare delivery models
+
+| Compared with | AppRC's advantage | Deciding constraint |
+| :--- | :--- | :--- |
+| [Briefcase](https://briefcase.beeware.org/en/stable/) | **The same settings and diagnostics** in an editable checkout and a release installation. | Native package formats, signing, or mobile targets. |
+| [PyInstaller](https://pyinstaller.org/en/stable/operating-mode.html), [Nuitka](https://nuitka.net/user-documentation/user-manual.html) | **A standard Python environment** that can reuse [uv's dependency cache](https://docs.astral.sh/uv/concepts/cache/). | A self-contained runtime for offline delivery. |
+| [Pinokio](https://desktop.pinokio.co/docs/README.md) | **An independent app** with its own setup, command, and resource records. | A shared launcher or catalog. |
+| [Flet](https://flet.dev/docs/publish/), [Tauri](https://v2.tauri.app/distribute/) | **Your existing Python entry point and UI**, including a local browser interface. | A UI toolchain or [signature-enforced updates](https://v2.tauri.app/plugin/updater/#signing-updates). |
+| [Replit](https://docs.replit.com/learn/projects-and-artifacts/replit-deployments), [Lovable](https://docs.lovable.dev/features/publish) | **Local execution** with direct access to the user's files and devices. | A shared hosted URL. |
+
+> [!NOTE]
+> **Release and platform scope.** The matrices describe AppRC `main`.
+> Check the SDK or setup version you ship. Release setup may need network
+> access or package credentials. Checksums verify download integrity.
+> CI runs on Ubuntu, with [Windows and macOS installation validation](https://github.com/HisQu/apprc/issues/49)
+> deferred. See [release context](../README.md#release-context-and-upgrades).
+
+## Why AppRC is especially useful for coding agents
+
+One maintenance workflow can serve several agent-built apps. Each app that
+upgrades can pick up fixes to the same tested infrastructure. Publishers
+still verify their app and target platforms, and own data migrations and
+external effects.
+
+| Stage | Reuse across projects | Verify for this app |
+| :--- | :--- | :--- |
+| **Build** | Typed settings, optional paths and editors, conventional Python environments | Start with the [needed capabilities](#optional-capabilities). Existing Pydantic models receive values through an [explicit handoff](../README.md#works-with-your-existing-application). |
+| **Ship** | Snapshot and lockfile, install and update checks | Check the release on the target system with [guided lifecycle tests](How-To-User-Guides.md#validate-installation-on-your-machine). |
+| **Maintain** | Stable command patterns, JSON diagnostics, removal dry runs | Check `--help`, inspect `app paths --json` and `app doctor --json`, then review planned changes. |
+| **Look up behavior** | Linked Markdown tables and runnable examples | Match a [working setup](EXAMPLES.md#choose-a-setup) and confirm commands and file effects in [References](References.md#terminal-commands). |
+
+## How AppRC fits disposable software
+
+*Disposable software* serves a specific need and can be retired when the
+work ends. The right delivery model depends on where the app runs, who
+needs to use it, and what should survive it. See [personal tools built on demand](https://a16z.com/disposable-software/)
+and [applications with planned retirement](https://www.gartner.com/en/articles/disposable-applications-ai).
+
+### Choose the delivery model
+
+- **One-off script.** Rename one batch of files with a [uv script](https://docs.astral.sh/uv/guides/scripts/).
+  Run it once and keep the output files.
+- **Installed local app.** Give colleagues a temporary image-review tool
+  that reads their local folders and remembers preferences across sessions.
+  Its interface can open in a browser while the app runs on their machine.
+- **Hosted web app.** Give remote colleagues a shared review queue at one
+  URL. The queue and its data live on the server, where retention is managed
+  separately from access to the app.
+
+### What AppRC adds to a short-lived local app
+
+- **Share a repeatable setup.** Give users a native setup executable or
+  one-line installer. AppRC prepares a standard Python environment from the
+  published snapshot and lockfile. See [installation routes](#four-installation-routes).
+- **Keep settings and files across releases.** Let users save preferences
+  through a settings editor. AppRC tracks app-owned paths separately from
+  the replaceable runtime and user-owned workspaces. See [configuration tools](#inspect-and-edit-configuration)
+  and [installation lifetimes](#installation).
+- **Try changes and recover.** Validate a replacement runtime before
+  activating it, or try an opted-in Preview beside the regular app. Use
+  `doctor` and runtime recovery to diagnose or repair an installation. See
+  [preview setup](How-To-User-Guides.md#install-a-preview-or-run-a-smoke-test)
+  and [installation recovery](How-To-User-Guides.md#inspect-or-repair-installation).
+- **Retire the app and keep the results.** Export needed files outside the
+  managed removal targets. Review what uninstall will delete or keep, and
+  retain configuration if a later reinstall should reuse it. See the
+  [uninstall dry run](How-To-User-Guides.md#remove-a-managed-program).
+
+The next short-lived app can reuse the same setup, diagnostics, and removal
+workflow. See [coding-agent workflows](#why-apprc-is-especially-useful-for-coding-agents).

@@ -113,6 +113,8 @@ AppRC's CLI and extensive [*documentation*](https://github.com/HisQu/apprc/blob/
 you and your agents a common foundation for application
 **lifecycle** management across **all** your projects.
 
+See [AppRC's distribution comparison, coding-agent workflows, and fit for disposable software](https://github.com/HisQu/apprc/blob/main/docs/Explanations.md#why-apprc-comparison-with-other-distribution-tools).
+
 <br>
 
 ### For Your Users 👤

@@ -881,6 +881,7 @@ and [record reference](References.md#installationmanager) for exact behavior.
 The **SDK alone** adds selected capabilities to an existing app.
 An **editable installation** registers a checkout you still develop.
 A **release installation** provisions an AppRC-managed runtime from setup.
+Use the table to see what AppRC takes care of in each case.
 See [Optional capabilities](#optional-capabilities) and [installation routes](#four-installation-routes).
 
 | Capability | SDK alone | Editable installation | Release installation |
@@ -915,32 +916,49 @@ and [Preview and smoke testing](How-To-User-Guides.md#install-a-preview-or-run-a
 
 ### Compare the app lifecycle
 
+AppRC uses **PyApp to start setup** and **uv to install locked dependencies**.
+If users already run a packaged CLI, uv can handle installing and upgrading it.
+PyApp can give users an executable that bootstraps the app on first run. AppRC
+builds on those tools when you also need settings management and a record of
+which files belong to each installation.
+
 **Project-defined** marks behavior supplied by the app or an additional tool.
 
 | Responsibility | **AppRC** | [uv](https://docs.astral.sh/uv/guides/tools/) alone | [PyApp](https://ofek.dev/pyapp/latest/runtime/) alone |
 | :--- | :--- | :--- | :--- |
-| **Python environment** | **Locked uv environment from setup** | Project lock and sync | Runtime bootstrap |
+| **Python environment** | **Locked uv environment from setup** | Project lock and sync, or an isolated tool environment | Bootstraps the app on first run |
 | **Settings and app-owned files** | **Typed settings, editors, ownership records** | Project-defined | Project-defined |
 | **Checkout as an installed app** | **Register the checkout's existing environment** | [Editable tool install](https://docs.astral.sh/uv/reference/cli/#uv-tool-install) in a tool environment | Project-defined |
 | **Update and recover** | **Validate before activation, recover via stable command** | Tool upgrade or reinstall | `self update` and `self restore` |
-| **Try and remove** | **Separate Preview, reviewed removal, keep-config option** | Tool uninstall | `self remove` |
+| **Try and remove** | **Separate opt-in Preview and an uninstall preview with a keep-config option** | Tool uninstall | `self remove` |
 
 ### Compare delivery models
 
-| Compared with | AppRC's advantage | Deciding constraint |
-| :--- | :--- | :--- |
-| [Briefcase](https://briefcase.beeware.org/en/stable/) | **The same settings and diagnostics** in an editable checkout and a release installation. | Native package formats, signing, or mobile targets. |
-| [PyInstaller](https://pyinstaller.org/en/stable/operating-mode.html), [Nuitka](https://nuitka.net/user-documentation/user-manual.html) | **A standard Python environment** that can reuse [uv's dependency cache](https://docs.astral.sh/uv/concepts/cache/). | A self-contained runtime for offline delivery. |
-| [Pinokio](https://desktop.pinokio.co/docs/README.md) | **An independent app** with its own setup, command, and resource records. | A shared launcher or catalog. |
-| [Flet](https://flet.dev/docs/publish/), [Tauri](https://v2.tauri.app/distribute/) | **Your existing Python entry point and UI**, including a local browser interface. | A UI toolchain or [signature-enforced updates](https://v2.tauri.app/plugin/updater/#signing-updates). |
-| [Replit](https://docs.replit.com/learn/projects-and-artifacts/replit-deployments), [Lovable](https://docs.lovable.dev/features/publish) | **Local execution** with direct access to the user's files and devices. | A shared hosted URL. |
+Start with what the user should receive and where the app should run. An
+[AppRC release installation](#how-application-installation-works) starts with
+a setup executable that prepares a normal Python environment on the user's
+machine. The app keeps its existing entry point and UI. AppRC manages the
+installed command and tracks the runtime separately from the app's settings
+and data. The AppRC SDK can also supply settings and paths to apps delivered
+with another packaging tool.
+
+| Tool | How it delivers the app | Where AppRC helps | When to choose this tool |
+| :--- | :--- | :--- | :--- |
+| [Briefcase](https://briefcase.beeware.org/en/stable/) | Builds platform-specific packages such as Windows MSI installers and macOS app bundles. | Use the same settings, editors, and diagnostics in a registered checkout and the app users install. | Your distribution channel requires a specific package format or mobile target. |
+| [PyInstaller](https://pyinstaller.org/en/stable/operating-mode.html) or [Nuitka](https://nuitka.net/user-documentation/user-manual.html) | PyInstaller bundles Python and dependencies. Nuitka compiles Python code and offers standalone and one-file builds. | Keep an inspectable Python environment. Setup installs from the app's lockfile and can reuse uv's dependency cache. | Users need a bundle that runs without fetching Python packages at install time. |
+| [Pinokio](https://desktop.pinokio.co/docs/README.md) | Provides a shared local launcher that discovers apps and runs their install and launch scripts. | Give each app its own setup and command. AppRC keeps a record of its files so users can review what uninstall removes. | Users want to discover and launch several local apps from one place. |
+| [Flet](https://flet.dev/docs/publish/) | Packages a Flet app with a Flutter shell for its target platform. | Ship the Python entry point and interface you already have, including a CLI or a local browser UI. | The app uses Flet controls and needs Flet's desktop, mobile, or web build. |
+| [Tauri](https://v2.tauri.app/distribute/) | Packages a web frontend in an OS webview with a Rust host and provides platform-specific installers. | Launch the Python app directly, with diagnostics and managed runtime updates that preserve settings. | You need a desktop webview, platform-specific packages, or [signature-enforced updates](https://v2.tauri.app/plugin/updater/#signing-updates). |
+| [Replit](https://docs.replit.com/learn/projects-and-artifacts/replit-deployments) or [Lovable](https://docs.lovable.dev/features/publish) | Publishes a web app at a hosted URL that users open in their browsers. | Run the app on each user's machine so it can work directly with their local folders or devices. | Users need one shared URL and a centrally managed workflow. |
 
 > [!NOTE]
 > **Release and platform scope.** The matrices describe AppRC `main`.
 > Check the SDK or setup version you ship. Release setup may need network
 > access or package credentials. Checksums verify download integrity.
-> CI runs on Ubuntu, with [Windows and macOS installation validation](https://github.com/HisQu/apprc/issues/49)
-> deferred. See [release context](../README.md#release-context-and-upgrades).
+> CI runs on Ubuntu. The maintainer reports ongoing manual
+> [Windows installation validation](https://github.com/HisQu/apprc/issues/49#issuecomment-7309777829),
+> including for `v0.39.2b1`. macOS installation validation remains deferred.
+> See [release context](../README.md#release-context-and-upgrades).
 
 ## Why AppRC is especially useful for coding agents
 
@@ -965,14 +983,20 @@ and [applications with planned retirement](https://www.gartner.com/en/articles/d
 
 ### Choose the delivery model
 
-- **One-off script.** Rename one batch of files with a [uv script](https://docs.astral.sh/uv/guides/scripts/).
-  Run it once and keep the output files.
+AppRC is useful when a short-lived tool still needs a local installation that
+people can return to, update, and eventually remove. Consider who will run
+the tool and what they'll need after the work ends.
+
+- **One-off script.** If you only need to rename one batch of files, use a
+  [uv script](https://docs.astral.sh/uv/guides/scripts/). Once the script
+  finishes, the renamed files are all you need.
 - **Installed local app.** Give colleagues a temporary image-review tool
-  that reads their local folders and remembers preferences across sessions.
-  Its interface can open in a browser while the app runs on their machine.
+  that reads their local folders. AppRC can give each colleague a local
+  installation with saved preferences they can reuse across sessions. The
+  interface can open in their browser while the app runs on their machine.
 - **Hosted web app.** Give remote colleagues a shared review queue at one
-  URL. The queue and its data live on the server, where retention is managed
-  separately from access to the app.
+  URL. When the project ends, export the review results the team needs, take
+  the site offline, and decide when to delete the stored reviews.
 
 ### What AppRC adds to a short-lived local app
 

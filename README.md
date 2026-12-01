@@ -105,15 +105,19 @@ across updates, and provide repair and uninstall.
 
 ## Why AppRC?
 
-*Turn your **prototypes** and **production code** into a cross-platform app!*
+*Give people a Python app they can install, configure, update, and remove.*
 
-Even with **coding agents**, the surrounding
-infrastructure needs to be designed, tested and maintained.
-AppRC's CLI and extensive [*documentation*](docs/) give both
-you and your agents a common foundation for application
-**lifecycle** management across **all** your projects.
+AppRC fits when people will use your app repeatedly on their own machines.
+Keep your existing CLI or UI and give users a setup executable that uses
+PyApp and uv to prepare a locked Python environment. AppRC records where the
+app's settings and data live so an update can replace the runtime while users
+keep their preferences and files.
 
-See [AppRC's distribution comparison, coding-agent workflows, and fit for disposable software](docs/Explanations.md#why-apprc-comparison-with-other-distribution-tools).
+For coding agents, the payoff is a workflow they can reuse across apps.
+Use the SDK alone when you need typed settings or standard paths. Add managed
+installation when users need a stable command, runtime checks, and an uninstall
+preview that shows which files will be kept or deleted. See how this compares
+with [package tools, standalone executables, launchers, and hosted apps](docs/Explanations.md#why-apprc-comparison-with-other-distribution-tools).
 
 <br>
 

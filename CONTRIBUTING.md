@@ -5,8 +5,9 @@
 1. [Contributing to AppRC](#contributing-to-apprc)
    1. [Table of Contents](#table-of-contents)
 2. [Quick start](#quick-start)
-3. [Issues and backlog](#issues-and-backlog)
-4. [Changelog](#changelog)
+3. [Pass workflow](#pass-workflow)
+4. [Issues and backlog](#issues-and-backlog)
+5. [Changelog](#changelog)
 
 ## Quick start
 
@@ -17,6 +18,15 @@
    [BACKLOG.md](BACKLOG.md) for related work. Update the records connected to
    your contribution and link resolving or partial work from its pull request.
 
+## Pass workflow
+
+Follow the installed `agent-workflow` skill for Pass-Preparation, review, and
+delivery. Use `agents/draft-pr/` for the working Design, Plan, and Tasks.
+Commit an initial Design snapshot when opening the draft PR and publish the
+managed documents and Pass report through the PR. Keep `PLAN.md` and
+`TODO.md` local during ordinary work. Remove tracked preparation documents
+before final review and verification. Use `agents/tmp/` for disposable work.
+
 ## Issues and backlog
 
 > [!CAUTION]
@@ -26,7 +36,7 @@
 > [!IMPORTANT]
 > 
 > ## Rules
-> GitHub Issues own durable work, evidence, discussion, and resolution. `BACKLOG.md` organizes issue-backed planned Passes in their current execution order. `TODO.md` beside `PLAN.md` is the active Pass's operational checklist.
+> GitHub Issues own durable work, evidence, discussion, and resolution. `BACKLOG.md` organizes issue-backed planned Passes in their current execution order. `agents/draft-pr/TODO.md` is the active Pass's operational checklist.
 > 1) Keep the BACKLOG header and Table of Contents. Link every actionable entry to its GitHub Issue and keep each entry concise.
 > 1) Order planned Passes and their entries by the current execution order. Reorder them when dependencies or blockers change. Independent Tasks within an authorized Pass may continue while another Task is blocked.
 > 1) Create an issue for genuine, actionable work. Search all open and closed issues first, and reuse a matching issue only when it covers the same outstanding scope. Do not create another issue just because a task stalled. Record blockers on the existing issue; create a separate issue only for separate actionable work.

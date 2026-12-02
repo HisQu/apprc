@@ -197,3 +197,8 @@ Temporary Items
 # === Windows ===================================================
 ~$*
 *Zone.Identifier
+
+# === Active agent workflow =====================================
+/agents/tmp/
+/agents/draft-pr/PLAN.md
+/agents/draft-pr/TODO.md

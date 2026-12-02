@@ -25,6 +25,9 @@ Use [CONTRIBUTING.md](../CONTRIBUTING.md) for shared repository rules and its qu
 
 # Work in the repository
 
+Follow the [Pass workflow](../CONTRIBUTING.md#pass-workflow) for active
+workflow documents and draft PRs. Use this guide for repository checks.
+
 ## Environment
 
 Ordinary pushes and pull requests run core checks on Ubuntu with Python 3.12.

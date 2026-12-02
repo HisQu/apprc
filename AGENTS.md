@@ -3,7 +3,7 @@
 ## Repo routing
 - Warn me if the paths below appear outdated.
 - Read [CONTRIBUTING.md](CONTRIBUTING.md) before repository work and follow its links to the relevant [Development](docs/Development.md) procedures.
-- GitHub Issues keep durable work and its details, `BACKLOG.md` orders planned Passes, `TODO.md` beside `PLAN.md` holds the active Pass's checklist, and `CHANGELOG.md` records notable delivered changes. `CONTRIBUTING.md` owns the shared rules for maintaining these records.
+- GitHub Issues keep durable work and its details, `BACKLOG.md` orders planned Passes, `agents/draft-pr/TODO.md` holds the active Pass's checklist, and `CHANGELOG.md` records notable delivered changes. `CONTRIBUTING.md` owns the shared rules for maintaining these records.
 - Reuse existing helpers and utilities before adding new helper functions.
 - Before changing CLI composition, facades, or help, follow [lightweight CLI startup](docs/Development.md#lightweight-cli-startup). Check transitive parent-package imports; declarations must not load editors, prompt engines, or host business implementations. Verify with a fresh-process help test before publishing.
 - For an app that opts into a no-argument launch, follow the [application-owned default action](docs/Development.md#choose-a-default-action-for-an-installed-command) convention.
@@ -13,7 +13,7 @@
   - `apprc.utils`
 - If a helper is broadly reusable, place it in the appropriate shared module.
 - Read `BACKLOG.md` and linked issues before starting, assess related work, and follow the current execution order while allowing independent Tasks within an authorized Pass to continue.
-- An active pass's `TODO.md` checklist belongs beside its `PLAN.md`, not in the durable backlog.
+- Follow the shared [Pass workflow](CONTRIBUTING.md#pass-workflow) for preparation, the draft PR, and delivery.
 
 ## Project rules
 - Keep install wizard prompts, completion text, verification commands, and next steps current whenever CLI commands, configuration, or installation behavior changes. Verify suggested commands against the mounted CLI; AppRC owns shared wizard/help text, and the host app owns its supplied next step. Follow the developer policy in [Development](docs/Development.md#lightweight-cli-startup).

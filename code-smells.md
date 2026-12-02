@@ -170,7 +170,7 @@ The duplicate JSON-key checks in the uninstall handoff and namespace finalizer s
 
 The installation review followed operation planning, publication before-images, revision-checked activation, caught rollback, post-commit cleanup, lease handling, and saved uninstall handoff. The later backlog pass addressed the uninstall resource admission issue with PersoDB. The workspace and dotenv review followed public managers through locking, revision and ownership checks, and file changes. The review checked matching CLI and editor consumers, functional and architecture tests, and documentation for these routes. [Installation and resource coordination](docs/Development.md#source-ownership)
 
-The scan began with source evidence for the edge cases. The correctness pass records its additional tests separately. The initial scan used Linux fixtures, skipped opt-in PyApp and browser checks, and did not benchmark performance. [Pass checklist](TODO.md) · [Deferred native validation](BACKLOG.md#p3--e1-tooling---windows-and-macos-installation-validation-is-deferred)
+The scan began with source evidence for the edge cases. The correctness pass records its additional tests separately. The initial scan used Linux fixtures, skipped opt-in PyApp and browser checks, and did not benchmark performance. [Pass checklist](https://github.com/HisQu/apprc/blob/17b0e0015461a137e69a477fd9dac44270e9f41f/TODO.md) · [Plan](https://github.com/HisQu/apprc/blob/17b0e0015461a137e69a477fd9dac44270e9f41f/PLAN.md) · [Deferred native validation](BACKLOG.md#p3--e1-tooling---windows-and-macos-installation-validation-is-deferred)
 
 ## CSC-14 through CSC-28 follow-up
 

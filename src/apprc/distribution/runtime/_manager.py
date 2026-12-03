@@ -260,11 +260,14 @@ def _install_managed(
     )
     environment = dict(manager.environment)
     if regular is not None and (
-        options.layout is not None
-        or options.app_root is not None
-        or options.env_file
-        or options.workspace is not None
-        or _preview_has_path_overrides(manager)
+        _preview_has_path_overrides(manager)
+        or any(
+            selectors.layout is not None
+            or selectors.app_root is not None
+            or selectors.env_file
+            or selectors.workspace is not None
+            for selectors in (options, runtime_options)
+        )
     ):
         raise InstallationError("Preview uses fixed native application paths.")
     previous = manager.inspect().record
@@ -840,7 +843,7 @@ def _install_from_launcher(
     regular: NativeBinding,
     preview: NativeBinding | None,
     *,
-    preview_command: bool,
+    publish_preview_alias: bool,
 ) -> int:
     """Handle released Preview selection in the native installer delegate."""
     version_options = ("--version", "-v")
@@ -852,8 +855,9 @@ def _install_from_launcher(
             manager,
             executable,
             tuple(arguments),
-            regular=regular if preview_command else None,
-            preview=None if preview_command else preview,
+            regular=regular if binding is preview else None,
+            preview=None if binding is preview else preview,
+            publish_preview_alias=publish_preview_alias,
         )
 
     import argparse
@@ -1009,14 +1013,28 @@ def main() -> int:
     regular_command = os.path.normcase(executable.name) == os.path.normcase(
         command_filename(regular.command_name)
     )
+    binding = preview if preview_command and preview is not None else regular
+    application = _application(binding)
+    manager = InstallationManager(application.schema, environment=environment)
+    owned = _owned_manager_invocation(executable, manager, binding)
+    if (regular_command or preview_command) and not owned:
+        _setup_launch()["install"] = True
+        print(
+            "This executable has an installed command name but no matching "
+            "installation authority. Run setup using its original downloaded filename.",
+            file=sys.stderr,
+        )
+        return 2
+
     setup_flags = {"-p", "--preview", "-s", "--smoke"}
-    standalone = not preview_command and not regular_command
-    explicit_regular = standalone and argv[:1] == ["--regular"]
+    explicit_regular = not owned and argv[:1] == ["--regular"]
+    explicit_preview = not owned and bool(argv) and argv[0] in setup_flags
     if (
-        standalone
+        not owned
         and "--regular" in argv
         and any(token in setup_flags for token in argv)
     ):
+        _setup_launch()["install"] = True
         print(
             "--regular cannot be combined with --preview or --smoke.",
             file=sys.stderr,
@@ -1024,43 +1042,18 @@ def main() -> int:
         return 2
     if explicit_regular:
         argv.pop(0)
-    if (
-        not preview_command
-        and not regular_command
-        and argv
-        and argv[0] in setup_flags
-    ):
+    smoke = False
+    if explicit_preview:
         if preview is None:
+            _setup_launch()["install"] = True
             print(
                 "This setup does not declare a preview product.",
                 file=sys.stderr,
             )
             return 2
-        smoke = False
         while argv and argv[0] in setup_flags:
             smoke = argv.pop(0) in {"-s", "--smoke"} or smoke
-        return _install(
-            preview,
-            InstallationManager(
-                _application(preview).schema, environment=environment
-            ),
-            executable,
-            tuple(argv),
-            regular=regular,
-            smoke=smoke,
-            publish_preview_alias=publish_preview_alias,
-        )
 
-    binding = preview if preview_command and preview is not None else regular
-    application = _application(binding)
-    manager = InstallationManager(application.schema, environment=environment)
-    owned = _owned_manager_invocation(executable, manager, binding)
-    if preview_command and not owned:
-        print(
-            "This preview command has no matching installation authority.",
-            file=sys.stderr,
-        )
-        return 2
     if not owned and preview is not None and argv in (["--help"], ["-h"]):
         print("Native setup options:")
         print("  -p, --preview  Install or update the preview.")
@@ -1155,30 +1148,34 @@ def main() -> int:
             file=sys.stderr,
         )
         return 2
-    if (
-        not owned
-        and group_args is None
+    direct_setup = explicit_preview or (
+        group_args is None
         and (not argv or argv[0] not in {"--help", "-h", "--version"})
-    ):
-        if (
-            standalone
-            and not explicit_regular
-            and preview is not None
-            and _standalone_preview_default(regular, preview_default, argv)
+    )
+    if not owned and (direct_setup or (group_args or [])[:1] == ["install"]):
+        if preview is not None and (
+            explicit_preview
+            or (
+                not explicit_regular
+                and _standalone_preview_default(regular, preview_default, argv)
+            )
         ):
+            binding = preview
+            application = _application(binding)
+            manager = InstallationManager(
+                application.schema, environment=environment
+            )
+        if direct_setup:
             return _install(
-                preview,
-                InstallationManager(
-                    _application(preview).schema, environment=environment
-                ),
+                binding,
+                manager,
                 executable,
                 tuple(argv),
-                regular=regular,
+                regular=regular if binding is preview else None,
+                preview=None if binding is preview else preview,
+                smoke=smoke,
                 publish_preview_alias=publish_preview_alias,
             )
-        return _install(
-            binding, manager, executable, tuple(argv), preview=preview
-        )
 
     if owned:
         if argv and argv[0] in {"--help", "-h", "--version"}:
@@ -1263,7 +1260,7 @@ def main() -> int:
             values,
             regular,
             preview,
-            preview_command=preview_command,
+            publish_preview_alias=publish_preview_alias,
         ),
     )
     from apprc.interfaces.cli.context import _authenticated_native_manager_scope

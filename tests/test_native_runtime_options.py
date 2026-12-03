@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import argparse
+import sys
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -158,3 +160,49 @@ def test_managed_install_delegate_honors_click_color(
     for code in (32, 35, 36):
         assert (f"\x1b[{code}m" in result.output) is expected
     assert "managed installation complete" in result.output
+
+
+@pytest.mark.parametrize(
+    ("arguments", "version", "expected"),
+    [
+        ([], "2.0b1", "example-preview"),
+        (["app", "install"], "2.0rc1", "example-preview"),
+        (["--regular", "app", "install"], "2.0b1", "example"),
+        (["app", "install"], "2.0", "example"),
+        (["--regular", "app", "install", "--preview"], "2.0b1", None),
+    ],
+)
+def test_standalone_setup_selects_one_product(
+    tmp_path, monkeypatch, arguments, version, expected
+):
+    from apprc.distribution.runtime import _manager
+
+    regular, _ = _native_install_case(tmp_path)
+    regular = replace(regular, version=version)
+    preview = replace(
+        regular,
+        identity=replace(
+            regular.identity,
+            app_id="example-preview",
+            commands=("example-preview",),
+        ),
+        command_name="example-preview",
+        bootstrap_env_prefix="EXAMPLE_PREVIEW",
+    )
+    setup = tmp_path / "example-setup"
+    monkeypatch.setenv("PYAPP", str(setup))
+    monkeypatch.setenv("_APPRC_NATIVE_MANAGER", "1")
+    monkeypatch.setenv("_APPRC_NATIVE_EXECUTABLE", str(setup))
+    monkeypatch.setattr(sys, "argv", [str(setup), *arguments])
+    monkeypatch.setattr(
+        _manager, "_read_products", lambda: (regular, preview, None, True, True)
+    )
+    selected = []
+
+    def install(binding, manager, *_args, **_kwargs):
+        selected.append((binding.identity.app_id, manager.spec.app_id))
+        return 0
+
+    monkeypatch.setattr(_manager, "_install", install)
+    assert _manager.main() == (0 if expected else 2)
+    assert selected == ([(expected, expected)] if expected else [])

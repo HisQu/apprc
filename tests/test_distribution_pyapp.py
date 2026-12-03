@@ -1465,15 +1465,6 @@ def test_native_preview_and_smoke_preserve_regular_installation(
     regular_authority = regular_dir / "installation.json"
     sentinel = root / "appdata" / "sentinel.txt"
     sentinel.write_bytes(b"personal data")
-    updated = invoke(
-        setup,
-        "--regular",
-        "--yes",
-        "--skip-setup",
-        "--command-directory",
-        str(commands),
-    )
-    assert updated.returncode == 0, updated.stdout + updated.stderr
     regular_before = regular_authority.read_bytes()
     regular_command = commands / "fixture-app"
     regular_digest = hashlib.sha256(regular_command.read_bytes()).digest()
@@ -1503,6 +1494,58 @@ def test_native_preview_and_smoke_preserve_regular_installation(
         "fixture-preview", environment=environment
     )
     preview_authority = preview_dir / "installation.json"
+    assert _record(regular_dir)["active_runtime"]["version"] == "1.0.0"
+    assert _record(preview_dir)["active_runtime"]["version"] == "2.0.0b1"
+    assert regular_authority.read_bytes() == regular_before
+
+    setup_copy = tmp_path / regular_command.name
+    shutil.copy2(setup, setup_copy)
+    preview_before_copy = preview_authority.read_bytes()
+    preview_launcher_digest = hashlib.sha256(
+        preview_command.read_bytes()
+    ).digest()
+    rejected = invoke(setup_copy, "--yes", "--skip-setup")
+    assert rejected.returncode == 2, rejected.stdout + rejected.stderr
+    assert "original downloaded filename" in rejected.stderr
+    assert preview_authority.read_bytes() == preview_before_copy
+    assert (
+        hashlib.sha256(preview_command.read_bytes()).digest()
+        == preview_launcher_digest
+    )
+    assert regular_authority.read_bytes() == regular_before
+
+    override = invoke(
+        setup,
+        "--app-root",
+        str(root),
+        "app",
+        "install",
+        "--yes",
+        "--skip-setup",
+    )
+    assert override.returncode != 0
+    assert "Preview uses fixed native application paths." in override.stderr
+    assert preview_authority.read_bytes() == preview_before_copy
+    assert regular_authority.read_bytes() == regular_before
+
+    nested = invoke(
+        setup,
+        "app",
+        "install",
+        "--yes",
+        "--skip-setup",
+        "--command-directory",
+        str(commands),
+    )
+    assert nested.returncode == 0, nested.stdout + nested.stderr
+    assert preview_authority.read_bytes() != preview_before_copy
+    assert _record(preview_dir)["active_runtime"]["version"] == "2.0.0b1"
+    assert regular_authority.read_bytes() == regular_before
+    assert (
+        hashlib.sha256(regular_command.read_bytes()).digest() == regular_digest
+    )
+    assert sentinel.read_bytes() == b"personal data"
+
     original_preview = preview_authority.read_bytes()
     refused = invoke(setup, "-s")
     assert refused.returncode != 0
@@ -1530,6 +1573,22 @@ def test_native_preview_and_smoke_preserve_regular_installation(
     assert removed.returncode == 0, removed.stdout + removed.stderr
     assert not preview_authority.exists()
     assert not os.path.lexists(preview_alias)
+
+    updated = invoke(
+        setup,
+        "--regular",
+        "app",
+        "install",
+        "--yes",
+        "--skip-setup",
+        "--command-directory",
+        str(commands),
+    )
+    assert updated.returncode == 0, updated.stdout + updated.stderr
+    assert _record(regular_dir)["active_runtime"]["version"] == "2.0.0b1"
+    assert not preview_authority.exists()
+    regular_before = regular_authority.read_bytes()
+    regular_digest = hashlib.sha256(regular_command.read_bytes()).digest()
 
     smoke = invoke(setup, "-p", "-s")
     assert smoke.returncode == 0, smoke.stdout + smoke.stderr

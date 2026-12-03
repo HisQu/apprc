@@ -617,6 +617,10 @@ explains how to resume a checkout registration or recover a managed runtime.
 An opted-in preview has its own application identity, command, registration,
 and managed resources. It can run alongside the regular installation.
 
+For publishers that enable the Preview default, beta and RC setups target
+Preview. Run the downloaded setup under its original filename. Use a leading
+`--regular` to install or replace Regular deliberately.
+
 | Command | Result |
 | --- | --- |
 | `<setup> --preview` | Install or update the preview and leave it installed. |

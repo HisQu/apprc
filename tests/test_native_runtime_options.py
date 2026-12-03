@@ -167,13 +167,16 @@ def test_managed_install_delegate_honors_click_color(
     [
         ([], "2.0b1", "example-preview"),
         (["app", "install"], "2.0rc1", "example-preview"),
+        (["app", "--", "install"], "2.0b1", "example-preview"),
+        (["app", "--", "install", "-ye"], "2.0b1", None),
         (["--regular", "app", "install"], "2.0b1", "example"),
         (["app", "install"], "2.0", "example"),
         (["--regular", "app", "install", "--preview"], "2.0b1", None),
+        (["--regular", "app", "install", "-ys"], "2.0b1", None),
     ],
 )
 def test_standalone_setup_selects_one_product(
-    tmp_path, monkeypatch, arguments, version, expected
+    tmp_path, monkeypatch, capsys, arguments, version, expected
 ):
     from apprc.distribution.runtime import _manager
 
@@ -206,3 +209,5 @@ def test_standalone_setup_selects_one_product(
     monkeypatch.setattr(_manager, "_install", install)
     assert _manager.main() == (0 if expected else 2)
     assert selected == ([(expected, expected)] if expected else [])
+    if "-ye" in arguments:
+        assert "cannot register an editable runtime" in capsys.readouterr().err

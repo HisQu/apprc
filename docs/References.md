@@ -351,13 +351,15 @@ and lifecycle hooks.
 | `bootstrap-env-prefix` | Distinct prefix for the preview declaration. |
 | `display-name` | Optional display name. Defaults to the preview app ID. |
 | `install-next-step` | Optional completion text for a persistent preview. |
-| `default-for-beta-rc` | Optional boolean. When enabled, launching a beta or release candidate setup directly selects Preview, and Preview updates select from beta and release candidate releases by default. |
+| `default-for-beta-rc` | Optional boolean. When enabled, direct setup and its maintenance install action select Preview for a beta or release candidate, and Preview updates select from beta and release candidate releases by default. |
 | `short-alias` | Defaults to `true`. A name ending in `-preview` also gets a managed `-p` alias when available. Set to `false` to opt out. |
 
 Use `--preview/-p` to leave the preview installed or `--smoke/-s` to install,
 verify and uninstall a fresh preview. The preview identity is opt-in.
 Pass `--regular` first to select Regular explicitly on setups that support
-the preview default. A managed update keeps the identity selected by its
+the preview default. Choose installed command names distinct from the
+downloadable setup filenames for that application. A managed update keeps
+the identity selected by its
 saved installation record.
 See [preview usage](How-To-User-Guides.md#install-a-preview-or-run-a-smoke-test)
 and [author guidance for running both identities](Development.md#verify-an-opted-in-preview-identity).

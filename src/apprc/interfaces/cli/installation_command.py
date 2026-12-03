@@ -340,7 +340,18 @@ def mount_installation_group(
                 raise typer.BadParameter(
                     "--editable cannot be combined with --preview or --smoke."
                 )
+            if native_management and smoke:
+                raise typer.BadParameter(
+                    "Run the downloaded setup with --smoke as its first option."
+                )
             if editable:
+                if native_management:
+                    command = _inspection(ctx).manager.spec.command_name
+                    raise typer.BadParameter(
+                        "This native executable cannot register an editable runtime. "
+                        f"Run `uv run --locked {command} {maintenance_group_name} "
+                        "install -e` from the checkout."
+                    )
                 if not installation_management:
                     raise typer.BadParameter(
                         "Editable installation requires AppRC installation management."

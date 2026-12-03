@@ -1084,7 +1084,8 @@ def main() -> int:
     while index < len(argv):
         token = argv[index]
         if token == group:
-            group_args = argv[index + 1 :]
+            index += 2 if argv[index + 1 : index + 2] == ["--"] else 1
+            group_args = argv[index:]
             break
         if owned and token == "update" and binding.capabilities.update_alias:
             group_args = argv[index:]
@@ -1135,19 +1136,6 @@ def main() -> int:
             )
             return 2
 
-    if (
-        not owned
-        and group_args is not None
-        and group_args[:1] == ["install"]
-        and any(option in group_args[1:] for option in ("-e", "--editable"))
-    ):
-        print(
-            f"This setup executable cannot register an editable runtime. "
-            f"Run `uv run --locked {binding.command_name} {group} install -e` "
-            "from the checkout.",
-            file=sys.stderr,
-        )
-        return 2
     direct_setup = explicit_preview or (
         group_args is None
         and (not argv or argv[0] not in {"--help", "-h", "--version"})
@@ -1204,16 +1192,6 @@ def main() -> int:
                         file=sys.stderr,
                     )
                     argv = ["--help"]
-            if group_args[0] == "install" and any(
-                option in group_args[1:] for option in ("-e", "--editable")
-            ):
-                print(
-                    f"This managed command cannot register an editable runtime. "
-                    f"Run `uv run --locked {binding.command_name} "
-                    f"{group} install -e` from the checkout.",
-                    file=sys.stderr,
-                )
-                return 2
         elif not argv:
             try:
                 return _forward(binding, manager, argv)

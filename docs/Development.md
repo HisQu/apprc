@@ -25,6 +25,9 @@ Use [CONTRIBUTING.md](../CONTRIBUTING.md) for shared repository rules and its qu
 
 # Work in the repository
 
+For the conventions on working Goal and Plan records, see the
+[Pass workflow](../CONTRIBUTING.md#pass-workflow).
+
 Follow the [Pass workflow](../CONTRIBUTING.md#pass-workflow) for active
 workflow documents and draft PRs. Use this guide for repository checks.
 

@@ -21,10 +21,12 @@
 ## Pass workflow
 
 Follow the installed `agent-workflow` skill for Pass-Preparation, review, and
-delivery. Use `agents/draft-pr/` for the working Design, Plan, and Tasks.
+delivery. Use `agents/draft-pr/` for the working Goal, Design, Plan, and Tasks.
 Commit an initial Design snapshot when opening the draft PR and publish the
-managed documents and Pass report through the PR. Keep `PLAN.md` and
-`TODO.md` local during ordinary work. Remove tracked preparation documents
+managed documents and Pass report through the PR. Keep working `GOAL.md`,
+`PLAN.md`, and `TODO.md` out of routine staging. The Goal records the
+objective and stopping conditions. The approved Plan records implementation
+scope. Remove tracked preparation documents
 before final review and verification. Use `agents/tmp/` for disposable work.
 
 ## Issues and backlog

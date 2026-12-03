@@ -1043,8 +1043,11 @@ the first option.
 | `<preview-command> app uninstall` | Remove the preview through the ordinary uninstall workflow. |
 
 When the publisher enables the preview default for beta and release candidate
-builds, launching one of those setups directly selects Preview. Pass
-`--regular` as the first option to select the regular installation explicitly.
+builds, launching one of those setups directly or with its `app install`
+action selects Preview. Pass `--regular` as the first setup option to select
+the regular installation explicitly. Use the original downloaded filename.
+If you copied the setup to the name of an installed command, run the original
+setup from your download directory.
 
 When setup publishes a command ending in `-preview`, it also offers the short
 `-p` spelling unless the publisher opted out. For example, run `demo-p` to

@@ -762,10 +762,19 @@ installation and smoke cleanup. On Windows, also check that smoke uses a
 separate uninstall registration and leaves user PATH intact. Record native
 Windows evidence separately from Linux execution and cross-compilation.
 
+Use a disposable Windows user profile and a checksummed beta setup. Start
+with distinct Regular and Preview versions. Record the resolved launcher
+paths, executable hashes and versions, both installation records, and both
+HKCU uninstall entries. Run the downloaded setup directly and through
+`app install`. Verify that only Preview changes. Test an unowned setup copy
+named like the Regular launcher and a conflicting selector invocation.
+Both must fail with both records, launchers, and registry entries intact.
+Then verify that a leading `--regular` selects Regular alone.
+
 Set `default-for-beta-rc = true` under
 `[tool.apprc.distribution.preview]` to make a beta or release candidate setup
-default to Preview when launched directly. Validate the default alongside an
-existing regular installation, then use `--regular` to select Regular
+default to Preview for direct setup and its maintenance install action.
+Validate the default alongside an existing regular installation, then use `--regular` to select Regular
 explicitly. Guided managed validation and Source Builds select Regular for
 setups carrying this policy. Exercise release-selected Preview install and
 update through the installed regular command, and compare both installation

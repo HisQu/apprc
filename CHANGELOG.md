@@ -99,6 +99,9 @@ This changelog follows Keep a Changelog 2.0.0 and Semantic Versioning 2.0.0.
 
 ### 🐛 Fixed
 
+- Honor the beta and RC Preview default for standalone `app install`, and refuse
+  setup copies using an installed command name without matching ownership.
+
 - When Windows denies replacement of an installed launcher, explain that
   running application processes, including servers, should be stopped before retrying.
 

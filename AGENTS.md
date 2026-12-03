@@ -4,6 +4,7 @@
 - Warn me if the paths below appear outdated.
 - Read [CONTRIBUTING.md](CONTRIBUTING.md) before repository work and follow its links to the relevant [Development](docs/Development.md) procedures.
 - GitHub Issues keep durable work and its details, `BACKLOG.md` orders planned Passes, `agents/draft-pr/TODO.md` holds the active Pass's checklist, and `CHANGELOG.md` records notable delivered changes. `CONTRIBUTING.md` owns the shared rules for maintaining these records.
+- Use the installed Modes guide for Goal, Design, Plan, and Task records.
 - Reuse existing helpers and utilities before adding new helper functions.
 - Before changing CLI composition, facades, or help, follow [lightweight CLI startup](docs/Development.md#lightweight-cli-startup). Check transitive parent-package imports; declarations must not load editors, prompt engines, or host business implementations. Verify with a fresh-process help test before publishing.
 - For an app that opts into a no-argument launch, follow the [application-owned default action](docs/Development.md#choose-a-default-action-for-an-installed-command) convention.

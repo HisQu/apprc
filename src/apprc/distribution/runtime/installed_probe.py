@@ -201,15 +201,10 @@ def _probe_request(request: object) -> int:
     ):
         raise ValueError("Probe request contains invalid unused fields.")
     hooks = request["hooks"]
+    base_hooks = {"initialize", "inventory", "cleanup", "migrate"}
     if (
         not isinstance(hooks, dict)
-        or set(hooks)
-        != {
-            "initialize",
-            "inventory",
-            "cleanup",
-            "migrate",
-        }
+        or not base_hooks <= set(hooks) <= (base_hooks | {"retention"})
         or any(
             value is not None and not isinstance(value, str)
             for value in hooks.values()

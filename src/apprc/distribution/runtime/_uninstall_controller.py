@@ -62,7 +62,7 @@ from apprc.user_files.installation.operations import (
     begin_operation,
     plan_uninstall,
 )
-from apprc.user_files.installation.planning import resource_roots
+from apprc.user_files.installation.planning import resource_roots, retains_path
 from apprc.user_files.purge import plan_config_file_purge
 
 
@@ -732,6 +732,13 @@ def prepare_uninstall(
             ),
             retention,
         )
+        for output in record.owned_outputs:
+            if output.kind in {"command", "shortcut"} and retains_path(
+                selected_inventory.retained, Path(output.path)
+            ):
+                raise InstallationError(
+                    f"Retention overlaps a command or shortcut being removed: {output.path}"
+                )
     if repository is not None:
         if any(
             entry.path.is_relative_to(repository)

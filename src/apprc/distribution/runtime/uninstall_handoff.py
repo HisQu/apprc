@@ -713,7 +713,12 @@ def execute_handoff(
             if _REPOSITORY_FINALIZER is not None
             else pending.plan.inventory.retained
         ):
-            result_line("Retained configuration", entry.path)
+            label = (
+                "Retained configuration"
+                if entry.resource == "config"
+                else "Retained application data"
+            )
+            result_line(label, entry.path)
     finally:
         if value["wait"] and completion[0] and _REPOSITORY_FINALIZER is None:
             from apprc.distribution.runtime._uninstall_terminal import (
@@ -1064,16 +1069,31 @@ def _validate_retention_shell(
         and item.resource in plan.categories
     }
     for root, category in root_shells.items():
+        # > Nested logs inherit the state marker of the enclosing resource.
+        owner = next(
+            (
+                parent
+                for parent in reversed(root.parents)
+                if parent in root_shells and root_shells[parent] == category
+            ),
+            root,
+        )
         if (
             category is None
-            or inspect_ownership(root, plan.app_id, category) != "owned"
+            or inspect_ownership(owner, plan.app_id, category) != "owned"
         ):
             raise InstallationError(
-                f"Retained resource ownership changed: {root}"
+                f"Retained resource ownership changed: {owner}"
             )
     known = {item.path for item in (*plan.inventory.entries, *retained)}
     known.update(managed_lock_path(root) for root in roots)
     for item in retained:
+        if item.kind == "file":
+            assert_no_links(item.path)
+            if not item.path.is_file():
+                raise InstallationError(
+                    f"Retained file is missing or changed type: {item.path}"
+                )
         if (
             item.kind == "tree"
             and cleanup_entry_revision(item) != item.revision

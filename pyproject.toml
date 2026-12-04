@@ -182,6 +182,8 @@ line-length = 80
 [tool.pytest.ini_options]
 addopts = "-n 6"  # < Use 6 cores
 testpaths = ["tests"]
+tmp_path_retention_policy = "failed"
+tmp_path_retention_count = 1
 
 # ===========================
 # End of file

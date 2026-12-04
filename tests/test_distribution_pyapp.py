@@ -162,6 +162,14 @@ def test_native_artifacts_match_manifest_and_binding(
 ) -> None:
     project_root, _, setup_a, checksums_a, spec, project = native_product
     checksums_b = project_root.parent / "fixture-b" / "dist" / "SHA256SUMS"
+    fixture_root = project_root.parent
+    assert not list(fixture_root.glob("native-build-*"))
+    for name in ("native-build", "native-build-b"):
+        reports = list((fixture_root / "reports" / name).glob("*/report.json"))
+        assert {
+            json.loads(report.read_text(encoding="utf-8"))["target"]
+            for report in reports
+        } == {"x86_64-unknown-linux-gnu", "x86_64-pc-windows-msvc"}
     expected_outputs = {
         f"{spec.metadata.identity.app_id}-setup-linux-x86_64",
         f"{spec.metadata.identity.app_id}-setup-windows-x86_64.exe",

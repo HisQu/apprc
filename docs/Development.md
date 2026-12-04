@@ -727,14 +727,25 @@ runtime. Hybrid frontend builds run only on the authoring copy. Ensure the
 resulting HTML/JS assets are real Python package data and that recipient launch
 does not invoke Bun.
 
-Use the maintained native fixtures serially:
+Use the maintained native fixtures serially. If the system temporary directory
+is memory-backed, set `TMPDIR` to an existing directory outside the checkout
+on a disk with room for the native builds and test installations.
 
 ```shell
-APPRC_TEST_PYAPP=1 .venv/bin/pytest -n 0 tests/test_distribution_pyapp.py tests/test_distribution_pyapp_recovery.py
+TMPDIR=/path/to/disk-backed/scratch APPRC_TEST_PYAPP=1 \
+  .venv/bin/pytest -n 0 tests/test_distribution_pyapp.py tests/test_distribution_pyapp_recovery.py
 ```
 
-These checks may download pinned compilation inputs and ordinary dependencies;
-they are not part of a normal import or editable-registration command. Keep
+The fixture retains the published setups, checksums and compact compiler reports
+under its pytest session directory. It removes each private compiler tree before
+starting the next build. Pytest uses its standard history window for failed
+sessions. Use `-o tmp_path_retention_count=1` when the selected temporary parent
+is dedicated to AppRC. Set `XWIN_CACHE_DIR` to relocate the reusable Windows SDK. Set
+`CARGO_TARGET_DIR` only when you intend to maintain a shared compiler cache.
+AppRC leaves caller-selected caches under the caller's control.
+
+These checks may download pinned compilation inputs and ordinary dependencies.
+Normal imports and editable registration skip native authoring. Keep
 fixture homes, commands and resource directories isolated. Exercise actual
 install/update/repair/uninstall and child lifetime, not only executable headers.
 Windows self-removal, leases, registration and shortcuts require separately

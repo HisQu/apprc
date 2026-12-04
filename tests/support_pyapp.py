@@ -8,6 +8,7 @@ import multiprocessing
 import os
 import shutil
 import subprocess
+import tempfile
 import venv
 from collections.abc import Sequence
 from multiprocessing.process import BaseProcess
@@ -370,6 +371,54 @@ def isolated_environment(
     return environment
 
 
+def _build_fixture_distribution(
+    base: Path,
+    name: str,
+    spec: DistributionSpec,
+    project: PreparedProject,
+    uv: Path,
+    environment: dict[str, str],
+) -> tuple[Path, Path]:
+    """Publish fixture setups and retain reports before reclaiming compiler output."""
+    with tempfile.TemporaryDirectory(prefix=f"{name}-", dir=base) as temporary:
+        workspace = Path(temporary) / "build"
+        try:
+            product = build_native_distribution(
+                spec,
+                project,
+                uv=uv,
+                workspace=workspace,
+                environment={
+                    **environment,
+                    "RELEASE_REPO_OLIS": "fixture/app",
+                    "RELEASE_PUBLIC": "false",
+                },
+                extras=("native-feature",),
+            )
+        finally:
+            reports = tuple(
+                (workspace / "compiler").glob("build-*/report.json")
+            )
+            for report in reports:
+                destination = base / "reports" / name / report.parent.name
+                try:
+                    destination.mkdir(parents=True, exist_ok=True)
+                    shutil.copyfile(report, destination / report.name)
+                except OSError:
+                    _LOG.warning(
+                        "Could not retain native compiler report", exc_info=True
+                    )
+    linux_setup = next(
+        artifact.path
+        for artifact in product.artifacts
+        if artifact.target == "x86_64-unknown-linux-gnu"
+    )
+    return (
+        linux_setup,
+        product.checksums.project_root / product.checksums.destination,
+    )
+
+
 @pytest.fixture(scope="session")
 def native_product(
     tmp_path_factory: pytest.TempPathFactory,
@@ -623,25 +672,8 @@ def native_product(
         revision="HEAD",
         destination=base / "project.zip",
     )
-    product = build_native_distribution(
-        spec,
-        project,
-        uv=uv,
-        workspace=base / "native-build",
-        environment={
-            **environment,
-            "RELEASE_REPO_OLIS": "fixture/app",
-            "RELEASE_PUBLIC": "false",
-        },
-        extras=("native-feature",),
-    )
-    linux_setup = next(
-        artifact.path
-        for artifact in product.artifacts
-        if artifact.target == "x86_64-unknown-linux-gnu"
-    )
-    checksum_path = (
-        product.checksums.project_root / product.checksums.destination
+    linux_setup, checksum_path = _build_fixture_distribution(
+        base, "native-build", spec, project, uv, environment
     )
     project_b = base / "fixture-b"
     shutil.copytree(
@@ -693,17 +725,8 @@ def native_product(
         revision="HEAD",
         destination=base / "project-b.zip",
     )
-    build_native_distribution(
-        spec_b,
-        project_snapshot_b,
-        uv=uv,
-        workspace=base / "native-build-b",
-        environment={
-            **environment,
-            "RELEASE_REPO_OLIS": "fixture/app",
-            "RELEASE_PUBLIC": "false",
-        },
-        extras=("native-feature",),
+    _build_fixture_distribution(
+        base, "native-build-b", spec_b, project_snapshot_b, uv, environment
     )
     return project_root, uv, linux_setup, checksum_path, spec, project
 

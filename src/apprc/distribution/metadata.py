@@ -123,7 +123,8 @@ def _declared_hooks(project_root: Path) -> InstallationHooks:
     values = settings.get("hooks", {}) if isinstance(settings, dict) else {}
     if (
         not isinstance(values, dict)
-        or set(values) - {"initialize", "inventory", "cleanup", "migrate"}
+        or set(values)
+        - {"initialize", "inventory", "cleanup", "migrate", "retention"}
         or any(not isinstance(value, str) for value in values.values())
     ):
         raise ValueError("hooks must contain only string callback references.")
@@ -367,7 +368,8 @@ def read_distribution_spec(project_root: Path) -> DistributionSpec:
     hook_values = settings.get("hooks", {})
     if (
         not isinstance(hook_values, dict)
-        or set(hook_values) - {"initialize", "inventory", "cleanup", "migrate"}
+        or set(hook_values)
+        - {"initialize", "inventory", "cleanup", "migrate", "retention"}
         or any(not isinstance(value, str) for value in hook_values.values())
     ):
         raise ValueError("hooks must contain only string callback references.")

@@ -735,6 +735,14 @@ def mount_installation_group(
                 help="Keep the config directory, including saved settings and secrets.",
             ),
         ] = False,
+        keep: Annotated[
+            list[str] | None,
+            typer.Option(
+                "--keep",
+                metavar="ID",
+                help="Keep a named application retention choice. Repeat for multiple choices.",
+            ),
+        ] = None,
         wait: Annotated[
             bool,
             typer.Option(
@@ -819,9 +827,27 @@ def mount_installation_group(
                 from apprc.distribution.runtime import _uninstall_controller
 
                 manager_executable = command_context._native_manager_executable
+                selected = set(keep or ())
+                if (
+                    not dry_run
+                    and not assume_yes
+                    and sys.stdin.isatty()
+                    and record is not None
+                    and record.operation is None
+                ):
+                    for (
+                        choice
+                    ) in _uninstall_controller.uninstall_retention_choices(
+                        inspection, manager_executable=manager_executable
+                    ):
+                        if choice.key not in selected and cli_confirm(
+                            choice.prompt, default=False, err=json_output
+                        ):
+                            selected.add(choice.key)
                 preparation = _uninstall_controller.prepare_uninstall(
                     directory,
                     keep_config=True if keep_config else None,
+                    keep=frozenset(selected) if selected else None,
                     remove_repository=remove_repository,
                     manager_executable=manager_executable,
                 )

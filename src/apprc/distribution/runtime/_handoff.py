@@ -15,7 +15,7 @@ from apprc.distribution.runtime._process_waiter import (
     process_start_token,  # noqa: F401
 )
 
-from apprc.user_files.installation.planning import resource_roots
+from apprc.user_files.installation.planning import resource_roots, retains_path
 
 
 def handoff_removal_roots(
@@ -42,13 +42,11 @@ def handoff_removal_roots(
     )
     if plan.complete:
         roots.append(plan.directory)
-        retained_roots = {
-            item.path.resolve() for item in plan.inventory.retained
-        }
         roots.extend(
             path
             for kind, path in resource_roots(plan.placement)
-            if kind in plan.categories and path.resolve() not in retained_roots
+            if kind in plan.categories
+            and not retains_path(plan.inventory.retained, path)
         )
     return tuple(dict.fromkeys(roots))
 

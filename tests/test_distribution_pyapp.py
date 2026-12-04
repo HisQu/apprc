@@ -960,6 +960,37 @@ def test_native_default_uninstall_runs_cleanup_and_removes_managed_data(
     assert not tuple(Path(environment["TMPDIR"]).glob("apprc-uninstall-*"))
 
 
+def test_native_uninstall_preserves_named_nested_data(
+    tmp_path: Path, native_product: NativeProduct
+) -> None:
+    _project_root, _uv, setup, _checksums, spec, _project = native_product
+    environment, commands = _host(tmp_path / "host")
+    run(_install(setup, commands), environment=environment, cwd=tmp_path)
+    directory = installation_directory(
+        spec.metadata.identity.app_id, environment=environment
+    )
+    appdata = Path(_record(directory)["placement"]["appdata_dir"])
+    history = appdata / "paseo" / "history"
+    history.mkdir(parents=True)
+    transcript = history / "chat.jsonl"
+    transcript.write_text("conversation")
+    old_installation = history.parent / "generated"
+    old_installation.mkdir()
+    (old_installation / "state.json").write_text("old state")
+    args = [str(setup), "app", "uninstall", "--keep", "conversations"]
+    preview = run(
+        [*args, "--dry-run", "--json"], environment=environment, cwd=tmp_path
+    )
+    assert str(history) in {
+        entry["path"] for entry in json.loads(preview.stdout)["preserved"]
+    }
+    assert old_installation.is_dir()
+    run([*args, "--yes"], environment=environment, cwd=tmp_path)
+    assert not (directory / "installation.json").exists()
+    assert transcript.read_text() == "conversation"
+    assert not old_installation.exists()
+
+
 def test_failed_editable_switch_restores_real_global_command_and_authority(
     tmp_path: Path,
     native_product: NativeProduct,

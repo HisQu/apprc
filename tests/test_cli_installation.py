@@ -916,7 +916,9 @@ def test_editable_install_reports_outcome(
     )
 
 
-@pytest.mark.parametrize("mode", ["interactive", "yes", "preview", "keep"])
+@pytest.mark.parametrize(
+    "mode", ["interactive", "yes", "preview", "keep", "named"]
+)
 def test_uninstall_config_prompt_and_unattended_policy(
     tmp_path, monkeypatch, mode
 ):
@@ -949,6 +951,16 @@ def test_uninstall_config_prompt_and_unattended_policy(
         "sys",
         SimpleNamespace(stdin=SimpleNamespace(isatty=lambda: True)),
     )
+    from apprc.definition.installation import RetentionChoice
+
+    def choices(*args, **kwargs):
+        return (
+            RetentionChoice(
+                "conversations", "Keep conversations?", (tmp_path,)
+            ),
+        )
+
+    monkeypatch.setattr(controller, "uninstall_retention_choices", choices)
     prompts = []
 
     def confirm(message, **kwargs):
@@ -961,6 +973,11 @@ def test_uninstall_config_prompt_and_unattended_policy(
         assert kwargs["keep_config"] is (
             True if mode in {"interactive", "keep"} else None
         )
+        assert kwargs["keep"] == (
+            frozenset({"conversations"})
+            if mode in {"interactive", "keep", "named"}
+            else None
+        )
         return controller.UninstallPreparation(
             None, context.inspection, (), (), False
         )
@@ -972,10 +989,13 @@ def test_uninstall_config_prompt_and_unattended_policy(
         "yes": ["--yes", "--wait"],
         "preview": ["--dry-run"],
         "keep": ["--keep-config"],
+        "named": ["--keep", "conversations", "--dry-run"],
     }[mode]
     result = CliRunner().invoke(_app(args=args), args)
-    assert result.exit_code == (0 if mode == "preview" else 1), result.output
-    assert len(prompts) == (1 if mode == "interactive" else 0)
+    assert result.exit_code == (0 if mode in {"preview", "named"} else 1), (
+        result.output
+    )
+    assert len(prompts) == {"interactive": 2, "keep": 1}.get(mode, 0)
 
 
 @pytest.mark.parametrize(

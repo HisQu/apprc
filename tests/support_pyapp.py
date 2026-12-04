@@ -431,6 +431,7 @@ def native_product(
         "[tool.apprc.distribution.hooks]\n"
         "initialize = 'fixture_app:initialize'\n"
         "inventory = 'fixture_app:inventory'\n"
+        "retention = 'fixture_app:retention'\n"
         "cleanup = 'fixture_app:cleanup'\n"
         "[tool.setuptools]\npy-modules = ['fixture_app', 'fixture_config']\n",
         encoding="utf-8",
@@ -552,6 +553,11 @@ def native_product(
         "   if target.is_file(): entries.append(InventoryEntry(target, 'file', file_revision(target), category))\n"
         "  retained.append(InventoryEntry(root, 'directory', None, category))\n"
         " return CleanupInventory(entries=tuple(entries), retained=tuple(retained))\n"
+        "def retention(inspection):\n"
+        " from apprc.definition.installation import RetentionChoice\n"
+        " root = inspection.record.placement.appdata_dir\n"
+        " history = root / 'paseo' / 'history'\n"
+        " return (RetentionChoice('conversations', 'Keep conversations?', (history,)),) if history.is_dir() else ()\n"
         "def cleanup(context):\n"
         " from apprc.definition.installation import InstallationError\n"
         " marker = {'operation_id': str(context.operation_id), "

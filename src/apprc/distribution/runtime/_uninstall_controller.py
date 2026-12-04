@@ -20,6 +20,7 @@ from apprc.definition.config_filenames import (
 )
 from apprc.definition.installation import (
     CleanupInventory,
+    RetentionChoice,
     EditableCheckout,
     InstallationDiagnostic,
     InstallationError,
@@ -48,7 +49,10 @@ from apprc.user_files.app_home.permissions import (
 )
 from apprc.user_files.app_home.writes import file_revision
 from apprc.user_files.installation.discovery import inspect_installation
-from apprc.user_files.installation.codec import decode_cleanup_inventory
+from apprc.user_files.installation.codec import (
+    decode_cleanup_inventory,
+    retention_choices,
+)
 from apprc.user_files.installation.inventory import (
     cleanup_entry_revision,
     tree_revision,
@@ -363,6 +367,39 @@ def _inventory_from_application(
         ) from error
 
 
+def uninstall_retention_choices(
+    inspection: InstallationInspection,
+    *,
+    manager_executable: Path | None = None,
+) -> tuple[RetentionChoice, ...]:
+    """Read the recorded application's choices for the accepted installation."""
+    record = inspection.record
+    runtime = record.active_runtime if record is not None else None
+    if record is None or runtime is None or runtime.hooks.retention is None:
+        return ()
+    if inspection.revision is None or record.operation is not None:
+        raise InstallationError(
+            "Retention discovery requires a ready installation."
+        )
+    result = application_bridge(
+        inspection.directory,
+        record.identity,
+        runtime,
+        command_name=record.command_name,
+        action="retention",
+        environment=dict(os.environ),
+        manager_executable=_manager_executable(
+            record, inspection.directory, manager_executable
+        ),
+        expected_revision=inspection.revision,
+    )
+    if set(result) != {"choices"}:
+        raise InstallationError(
+            "Application retention provider returned an invalid response."
+        )
+    return retention_choices(result["choices"])
+
+
 def default_cleanup_inventory(
     inspection: InstallationInspection,
     *,
@@ -478,6 +515,7 @@ def _resume_uninstall(
         operation.categories,
         operation.complete,
         operation.forget_retained,
+        operation.retention,
     )
 
 
@@ -489,6 +527,7 @@ def prepare_uninstall(
     forget_retained: bool = False,
     inventory: CleanupInventory | None = None,
     keep_config: bool | None = None,
+    keep: frozenset[str] | None = None,
     remove_repository: bool = False,
     manager_executable: Path | None = None,
 ) -> UninstallPreparation:
@@ -499,6 +538,7 @@ def prepare_uninstall(
     :param complete: Whether support and installation authority are retired.
     :param forget_retained: Whether named unselected roots may remain unmanaged.
     :param inventory: Optional exact provider enumeration supplied by the caller.
+    :param keep: Explicit app retention selections, or saved selections on retry.
     :param manager_executable: Authenticated native manager for bridge dispatch.
     :return: Exact preview or diagnostics explaining why planning is unsafe.
     """
@@ -509,6 +549,11 @@ def prepare_uninstall(
             None, inspection, (), inspection.diagnostics, False
         )
     automatic = complete is None and inventory is None
+    retention = keep or frozenset()
+    if retention and not automatic:
+        raise InstallationError(
+            "Named retention requires ordinary uninstall planning."
+        )
     repository = None
     pending_operation = record.operation
     saved_repositories = (
@@ -558,6 +603,11 @@ def prepare_uninstall(
                 raise InstallationError(
                     "Config retention differs from the pending uninstall. Retry with its saved choices."
                 )
+            if keep is not None and keep != record.operation.retention:
+                raise InstallationError(
+                    "Retention choices differ from the pending uninstall. Retry with its saved choices."
+                )
+            retention = record.operation.retention
             complete = record.operation.complete
             categories = record.operation.categories
             forget_retained = record.operation.forget_retained
@@ -568,6 +618,8 @@ def prepare_uninstall(
             )
             if keep_config:
                 categories = categories - {"config"}
+                forget_retained = True
+            if retention:
                 forget_retained = True
     else:
         complete = bool(complete)
@@ -668,7 +720,26 @@ def prepare_uninstall(
         return UninstallPreparation(
             None, inspection, (), (*inspection.diagnostics, diagnostic), False
         )
+    if retention:
+        from apprc.distribution.runtime._uninstall_retention import (
+            retain_choices,
+        )
+
+        selected_inventory = retain_choices(
+            selected_inventory,
+            uninstall_retention_choices(
+                inspection, manager_executable=validated_manager
+            ),
+            retention,
+        )
     if repository is not None:
+        if any(
+            entry.path.is_relative_to(repository)
+            for entry in selected_inventory.retained
+        ):
+            raise InstallationError(
+                "Cannot retain data inside a repository selected for removal."
+            )
         selected_inventory = CleanupInventory(
             (
                 *selected_inventory.entries,
@@ -761,6 +832,7 @@ def prepare_uninstall(
             complete=complete,
             forget_retained=forget_retained,
             inventory=selected_inventory,
+            retention=retention,
         )
     except (InstallationError, ValueError) as error:
         diagnostic = InstallationDiagnostic(
@@ -806,6 +878,7 @@ def stage_uninstall(
             or operation.categories != plan.categories
             or operation.complete != plan.complete
             or operation.forget_retained != plan.forget_retained
+            or operation.retention != plan.retention
         ):
             raise InstallationError(
                 "A different installation operation is pending."
@@ -815,19 +888,12 @@ def stage_uninstall(
             raise InstallationError(
                 "Installation changed after uninstall preview."
             )
+        from apprc.distribution.runtime._uninstall_retention import (
+            validate_removal_tree_ownership,
+        )
+
         for entry in plan.inventory.entries:
-            if (
-                entry.kind == "tree"
-                and entry.resource is not None
-                and entry.path.exists()
-                and inspect_ownership(
-                    entry.path, record.identity.app_id, entry.resource
-                )
-                != "owned"
-            ):
-                raise InstallationError(
-                    "Managed directory ownership changed after consent."
-                )
+            validate_removal_tree_ownership(plan, entry)
             if (
                 entry.kind in {"file", "symlink", "tree", "repository"}
                 and cleanup_entry_revision(entry) != entry.revision

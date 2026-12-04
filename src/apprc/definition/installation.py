@@ -243,6 +243,7 @@ class InstallationHooks:
     inventory: str | None = None
     cleanup: str | None = None
     migrate: str | None = None
+    retention: str | None = None
 
     def __post_init__(self) -> None:
         for reference in (
@@ -250,6 +251,7 @@ class InstallationHooks:
             self.inventory,
             self.cleanup,
             self.migrate,
+            self.retention,
         ):
             if (
                 reference is not None
@@ -409,6 +411,38 @@ class InventoryEntry:
 
 
 @dataclass(frozen=True, slots=True)
+class RetentionChoice:
+    """One named uninstall choice and its exact application-owned paths."""
+
+    key: str
+    prompt: str
+    paths: tuple[Path, ...]
+
+    def __post_init__(self) -> None:
+        """Validate the choice before it crosses the installed bridge."""
+        if (
+            re.fullmatch(r"[a-z][a-z0-9-]*", self.key) is None
+            or self.key == "config"
+        ):
+            raise InstallationError("Invalid uninstall retention choice ID.")
+        if not self.prompt.strip() or not self.prompt.isprintable():
+            raise InstallationError(
+                "A retention choice requires a single-line prompt."
+            )
+        if (
+            not self.paths
+            or len(set(self.paths)) != len(self.paths)
+            or any(
+                not path.is_absolute() or ".." in path.parts
+                for path in self.paths
+            )
+        ):
+            raise InstallationError(
+                "Retention paths must be unique absolute paths."
+            )
+
+
+@dataclass(frozen=True, slots=True)
 class CleanupInventory:
     """Exact removable entries and known targets that cannot yet be removed."""
 
@@ -527,6 +561,7 @@ class InstallationOperation:
     inventory: CleanupInventory = CleanupInventory()
     publication: tuple[PublicationOutput, ...] = ()
     registration: OwnedOutput | None = None
+    retention: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True, slots=True)
@@ -701,6 +736,7 @@ class UninstallPlan:
     categories: frozenset[ResourceKind] = frozenset()
     complete: bool = False
     forget_retained: bool = False
+    retention: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True, slots=True)

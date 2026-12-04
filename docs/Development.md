@@ -39,9 +39,9 @@ Release-candidate tags run the extended core matrix on Python 3.12, 3.13, and
 unless the workflow finds successful CI from a matching release candidate.
 In that case, the stable tag runs only the core Python 3.12 checks. Beta tags
 run core Python 3.12 checks when hosted CI is required and skip them otherwise.
-Windows and macOS runtime and installer code remain outside this CI policy. Existing
-[native installation and UI test failures](../BACKLOG.md#p2--e1-tooling---windows-and-macos-installation-ci-fails)
-remain unresolved; a green Linux run does not establish native compatibility.
+Hosted checks cover Linux. Native Windows validation continues manually.
+[Native macOS installation and UI validation](../BACKLOG.md#p2--e1-tooling---windows-and-macos-installation-ci-fails)
+remains deferred.
 `uv`, `direnv`, and `just` are conveniences. Runtime, builds, and pip development
 installs do not require their commands.
 
@@ -678,7 +678,7 @@ using PEP 440.
 
 ### Verify on Windows
 
-For deferred native Windows verification, use the exact checksummed setup
+For ongoing native Windows verification, use the exact checksummed setup
 artifact in a normal user session. Double-click a fresh setup and confirm that
 the result stays visible. Open PowerShell from Windows and run `Get-Command pdb`
 (or the app's command). Confirm Windows Installed apps shows the expected

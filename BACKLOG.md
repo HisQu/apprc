@@ -32,14 +32,24 @@ See [Contributing](CONTRIBUTING.md#issues-and-backlog) for issue and backlog rul
 <a id="issue-49"></a>
 
 ## P3 / E1 [Tooling] - *Windows and macOS installation validation is deferred*
+
+- **Problem:** Native macOS installation and UI behavior still need validation.
+  Earlier Windows findings are historical evidence, and manual Windows
+  verification continues separately.
+- **Expected outcome:** Run the relevant install, uninstall, permissions, and
+  UI checks on macOS and distinguish product failures from test assumptions.
 - **Issue:** https://github.com/HisQu/apprc/issues/49
-- **Area:** `src/apprc/distribution/runtime`, `src/apprc/user_files/app_home/locations.py`, `src/apprc/interfaces/tui`, and their native tests.
-- **Observed while:** Reviewing native failures in CI run 42605623620.
-- **Why not fixed now:** Explicitly deferred. Keep CI Linux-only.
-- **Evidence:** Linux passed while Windows and macOS jobs exposed native installer, dependencies and UI failures.
-- **Context:** The Windows ACL correction still needs native verification. [AppRC #31](https://github.com/HisQu/apprc/issues/31) covers related shortcut evidence.
-- **Suggested next step:** Run the documented native checks when suitable environments are available, including shortcut and executable version verification.
+- **Revisit when:** A suitable macOS environment and the artifacts are
+  available.
 
 <a id="p3--e3-bug-risk---verify-managed-desktop-shortcuts-on-windows"></a>
 
-See [AppRC #31](https://github.com/HisQu/apprc/issues/31) for the related Windows shortcut investigation.
+The related Windows shortcut investigation remains deferred.
+
+- **Problem:** A native install displayed a path resembling temporary shortcut
+  staging.
+- **Expected outcome:** Establish whether the path survives and confirm the
+  finished shortcut launches the stable command.
+- **Issue:** https://github.com/HisQu/apprc/issues/31
+- **Revisit when:** A native Windows reproduction can inspect the final
+  shortcut and check cleanup.

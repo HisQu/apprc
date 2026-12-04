@@ -17,7 +17,7 @@ See [Contributing](CONTRIBUTING.md#issues-and-backlog) for issue and backlog rul
 1. [Backlog](#backlog)
    1. [Table Of Contents](#table-of-contents)
 2. [Deferred](#deferred)
-   1. [P3 / E1 \[Tooling\] - *Windows and macOS installation validation is deferred*](#issue-49)
+   1. [P3 / E1 \[Tooling\] - *macOS installation validation is deferred*](#issue-49)
 
 <br>
 
@@ -29,9 +29,11 @@ See [Contributing](CONTRIBUTING.md#issues-and-backlog) for issue and backlog rul
 
 <a id="p2--e1-tooling---windows-and-macos-installation-ci-fails"></a>
 
+<a id="p3--e1-tooling---windows-and-macos-installation-validation-is-deferred"></a>
+
 <a id="issue-49"></a>
 
-## P3 / E1 [Tooling] - *Windows and macOS installation validation is deferred*
+## P3 / E1 [Tooling] - *macOS installation validation is deferred*
 
 - **Problem:** Native macOS installation and UI behavior still need validation.
   Earlier Windows findings are historical evidence, and manual Windows

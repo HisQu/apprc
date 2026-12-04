@@ -1633,10 +1633,21 @@ demo app uninstall
 ```
 
 The dry run prints **Delete** and **Keep** targets without prompting or
-deleting anything. A normal interactive uninstall offers to keep an existing
-configuration directory, with **Yes** as the default. It then previews the
-selected targets and asks for final confirmation, defaulting to **No**. Use
-`--keep-config` to keep configuration without the first question.
+deleting anything. Interactive `app uninstall` offers to keep an existing
+configuration directory, with **Yes** as the default. Applications can also
+offer named choices for their data, with **No** as the default. The command
+previews all selected targets before the final confirmation, which defaults
+to **No**.
+
+Supply `--keep-config` to select configuration directly. Supply `--keep ID`
+to select a choice advertised by the application, and repeat the option to
+select several choices. The same flags apply to a dry run and to unattended
+removal. For an application that declares `conversations`, for example:
+
+```shell
+yourapp app uninstall --keep conversations --dry-run
+yourapp app uninstall --keep conversations --yes
+```
 
 Before confirmation, AppRC warns if it detects a busy managed runtime. When
 AppRC lacks a reliable activity signal, it shows a reminder to close the
@@ -1657,18 +1668,18 @@ flowchart TD
     Config -->|"--yes or no retention choice"| Delete["Include config in removal"]
     Ask -->|Yes| Keep
     Ask -->|No| Delete
-    Keep --> Review["Show removal inventory"]
-    Delete --> Review
+    Keep --> Choices["Apply app retention options"]
+    Delete --> Choices
+    Choices --> Review["Show removal inventory"]
     Review --> Proceed{"Valid plan and consent?"}
     Proceed -->|"Blocked, declined, or unattended without --yes"| Stop["Exit without removal"]
     Proceed -->|"--yes or interactive confirmation"| Remove["Remove program and selected directories"]
 ```
 
-Unattended uninstall requires `--yes`. It includes configuration in the
-removal unless you also pass `--keep-config`. The retention flag preserves
-only configuration, including settings and secrets. Appdata, such as databases
-inside its directory, is still removed along with declared cache and state.
-Back up anything you need outside the listed removal targets first.
+Unattended uninstall requires `--yes`. Pass `--keep-config` to retain settings
+and secrets and `--keep ID` for each app choice you want to retain. The
+application determines which data those choices cover. Check the preview and
+back up anything else you need outside the removal targets.
 
 The inventory also covers owned runtime slots, global commands, shortcuts,
 OS registration, and installation support. Each managed directory marked
@@ -1701,7 +1712,7 @@ The preview names the Git checkout containing the registered project. Removal
 includes local changes, ignored files and environments inside that checkout.
 External shared environments and Git metadata outside the checkout remain.
 `--remove-repository` applies to editable installations. AppRC rejects it if
-the selected repository contains configuration you chose to retain.
+the selected repository contains data you chose to retain.
 
 Ordinary directory deletion needs no application callbacks. Optional application
 cleanup, such as stopping owned services, runs before deletion; a declared

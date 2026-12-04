@@ -12,15 +12,18 @@ import re
 import types
 from enum import Enum
 from pathlib import Path
-from typing import Literal, Union, get_args, get_origin, get_type_hints
+from typing import Literal, Union, cast, get_args, get_origin, get_type_hints
 from uuid import UUID
 
 from apprc.definition.installation import (
     CleanupInventory,
     InstallationError,
+    InstallationHooks,
+    InstallationOperation,
     InstallationRecord,
     OperationContext,
     PublicationOutput,
+    RetentionChoice,
 )
 
 
@@ -99,6 +102,13 @@ def _decode(value: object, annotation: object, location: str) -> object:
                         )
                 else:
                     fields["update_user_path"] = False
+            if annotation is InstallationHooks and "retention" not in fields:
+                fields["retention"] = None
+            if (
+                annotation is InstallationOperation
+                and "retention" not in fields
+            ):
+                fields["retention"] = []
             if set(fields) != set(hints):
                 raise InstallationError(
                     f"Missing or unknown fields at {location}."
@@ -125,6 +135,9 @@ def _encode(value: object) -> object:
                 isinstance(value, PublicationOutput)
                 and field.name == "update_user_path"
                 and not value.update_user_path
+                or isinstance(value, (InstallationHooks, InstallationOperation))
+                and field.name == "retention"
+                and not value.retention
             )
         }
     if isinstance(value, (Path, UUID, Enum)):
@@ -235,6 +248,19 @@ def decode_operation_context(content: bytes) -> OperationContext:
     if not isinstance(context, OperationContext):
         raise InstallationError("Invalid operation context.")
     return context
+
+
+def retention_choices(value: object) -> tuple[RetentionChoice, ...]:
+    """Decode named choices and reject ambiguous IDs at the bridge boundary."""
+    choices = cast(
+        tuple[RetentionChoice, ...],
+        _decode(value, tuple[RetentionChoice, ...], "retention choices"),
+    )
+    if len({choice.key for choice in choices}) != len(choices):
+        raise InstallationError(
+            "Uninstall retention choice IDs must be unique."
+        )
+    return choices
 
 
 def encode_cleanup_inventory(inventory: CleanupInventory) -> bytes:

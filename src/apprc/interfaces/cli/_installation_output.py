@@ -112,9 +112,14 @@ def uninstall_preparation_payload(
     if record is not None:
         if preparation.plan is not None:
             retained.extend(
-                {"path": str(entry.path), "reason": "--keep-config"}
+                {
+                    "path": str(entry.path),
+                    "reason": "--keep-config"
+                    if entry.resource == "config"
+                    else "application retention",
+                }
                 for entry in preparation.plan.inventory.retained
-                if entry.resource == "config"
+                if entry.resource == "config" or preparation.plan.retention
             )
         if isinstance(record.active_runtime, EditableCheckout) and not any(
             entry.kind == "repository" for entry in preparation.entries
@@ -398,10 +403,12 @@ def uninstall_tree(preparation: UninstallPreparation) -> Tree:
                     else "shortcut",
                 )
     for entry in plan.inventory.retained:
-        targets[entry.path] = (
-            "Keep",
-            labels.get(entry.resource or "", "retained directory"),
-        )
+        label = labels.get(entry.resource or "", "retained directory")
+        if entry.kind == "tree":
+            label += "; all contents"
+        elif entry.kind == "directory" and entry.resource in plan.categories:
+            label += "; retained contents listed below"
+        targets[entry.path] = ("Keep", label)
     if (
         record is not None
         and isinstance(record.active_runtime, EditableCheckout)

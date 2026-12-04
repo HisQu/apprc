@@ -124,6 +124,7 @@ def initialize_resources(
                 hooks.inventory,
                 hooks.cleanup,
                 hooks.migrate,
+                hooks.retention,
             )
         ):
             raise InstallationError(

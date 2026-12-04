@@ -713,7 +713,12 @@ def execute_handoff(
             if _REPOSITORY_FINALIZER is not None
             else pending.plan.inventory.retained
         ):
-            result_line("Retained configuration", entry.path)
+            label = (
+                "Retained configuration"
+                if entry.resource == "config"
+                else "Retained application data"
+            )
+            result_line(label, entry.path)
     finally:
         if value["wait"] and completion[0] and _REPOSITORY_FINALIZER is None:
             from apprc.distribution.runtime._uninstall_terminal import (
@@ -836,6 +841,7 @@ def _prepare_pending_handoff(
         operation.categories,
         operation.complete,
         operation.forget_retained,
+        operation.retention,
     )
     validate_cleanup(
         inventory,
@@ -1048,6 +1054,63 @@ def _retire_managed_runtimes(
     return record, latest_revision
 
 
+def _validate_retention_shell(
+    plan: UninstallPlan, roots: tuple[Path, ...]
+) -> None:
+    """Check that partial roots still contain only the consented inventory."""
+    retained = plan.inventory.retained
+    if not plan.retention:
+        return
+    root_shells: dict[Path, ResourceKind | None] = {
+        item.path: item.resource
+        for item in retained
+        if item.kind == "directory"
+        and item.path in roots
+        and item.resource in plan.categories
+    }
+    for root, category in root_shells.items():
+        # > Nested logs inherit the state marker of the enclosing resource.
+        owner = next(
+            (
+                parent
+                for parent in reversed(root.parents)
+                if parent in root_shells and root_shells[parent] == category
+            ),
+            root,
+        )
+        if (
+            category is None
+            or inspect_ownership(owner, plan.app_id, category) != "owned"
+        ):
+            raise InstallationError(
+                f"Retained resource ownership changed: {owner}"
+            )
+    known = {item.path for item in (*plan.inventory.entries, *retained)}
+    known.update(managed_lock_path(root) for root in roots)
+    for item in retained:
+        if item.kind == "file":
+            assert_no_links(item.path)
+            if not item.path.is_file():
+                raise InstallationError(
+                    f"Retained file is missing or changed type: {item.path}"
+                )
+        if (
+            item.kind == "tree"
+            and cleanup_entry_revision(item) != item.revision
+        ):
+            raise InstallationError(f"Retained directory changed: {item.path}")
+        if item.kind != "directory" or not any(
+            item.path.is_relative_to(root) for root in root_shells
+        ):
+            continue
+        if not item.path.is_dir() or any(
+            child not in known for child in item.path.iterdir()
+        ):
+            raise InstallationError(
+                f"Retained directory contains unexpected changes: {item.path}"
+            )
+
+
 def _remove_selected_data(
     pending: _PendingHandoff,
     record: InstallationRecord,
@@ -1136,18 +1199,15 @@ def _remove_selected_data(
                     complete=plan.complete,
                     forget_retained=plan.forget_retained,
                 )
+                _validate_retention_shell(plan, roots)
+            from apprc.distribution.runtime._uninstall_retention import (
+                validate_removal_tree_ownership,
+            )
+
             for entry in inventory.entries:
-                if (
-                    entry.kind == "tree"
-                    and entry.resource is not None
-                    and entry.path.exists()
-                    and inspect_ownership(entry.path, app_id, entry.resource)
-                    != "owned"
-                ):
-                    raise InstallationError(
-                        "Managed directory ownership changed after consent."
-                    )
+                validate_removal_tree_ownership(plan, entry)
             _remove_inventory(inventory.entries)
+            _validate_retention_shell(plan, roots)
             for lock_path in sorted(
                 {
                     managed_lock_path(root)
@@ -1258,6 +1318,7 @@ def _execute_pending_handoff(
             or record.operation.categories != plan.categories
             or record.operation.complete != plan.complete
             or record.operation.forget_retained != plan.forget_retained
+            or record.operation.retention != plan.retention
             or current.revision != latest_revision
         ):
             raise InstallationError(

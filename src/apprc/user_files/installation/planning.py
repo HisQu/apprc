@@ -6,6 +6,7 @@ from apprc.definition.installation import (
     CleanupInventory,
     InstallationError,
     InstallationPlacement,
+    InventoryEntry,
 )
 from apprc.definition.paths import ResourceKind
 from apprc.user_files.app_home.locations import assert_no_links
@@ -63,6 +64,15 @@ def validate_placement(
                 or other.is_relative_to(path)
             ):
                 raise InstallationError("Resource categories must not overlap.")
+
+
+def retains_path(entries: tuple[InventoryEntry, ...], path: Path) -> bool:
+    """Return whether the inventory preserves this path or its entire tree."""
+    return any(
+        item.path == path
+        or (item.kind == "tree" and path.is_relative_to(item.path))
+        for item in entries
+    )
 
 
 def validate_cleanup(
@@ -145,11 +155,20 @@ def validate_cleanup(
                 raise InstallationError(
                     f"Symbolic link changed after cleanup inventory: {entry.path}."
                 )
+    for kept in inventory.retained:
+        for removed in inventory.entries:
+            if (
+                removed.kind in {"tree", "repository"}
+                and kept.path.is_relative_to(removed.path)
+            ) or (
+                kept.kind == "tree" and removed.path.is_relative_to(kept.path)
+            ):
+                raise InstallationError("Removal overlaps a retained target.")
     if complete:
         for kind, root in roots:
             if kind not in categories:
-                if not forget_retained or not any(
-                    entry.path == root for entry in inventory.retained
+                if not forget_retained or not retains_path(
+                    inventory.retained, root
                 ):
                     raise InstallationError(
                         "Complete removal must select every tracked root or explicitly name it as forgotten."
@@ -166,8 +185,7 @@ def validate_cleanup(
                     for entry in inventory.entries
                 )
                 and not (
-                    forget_retained
-                    and any(entry.path == root for entry in inventory.retained)
+                    forget_retained and retains_path(inventory.retained, root)
                 )
             ):
                 raise InstallationError(

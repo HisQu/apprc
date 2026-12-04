@@ -49,6 +49,252 @@ def test_keep_config_still_selects_cache_tree(tmp_path: Path) -> None:
     assert root.exists()
 
 
+def test_nested_retention_keeps_owned_paths_and_freezes_retry(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from apprc.definition.installation import OperationStep, RetentionChoice
+    from apprc.distribution.runtime import _uninstall_controller as controller
+    from apprc.distribution.runtime.uninstall_handoff import (
+        _validate_retention_shell,
+    )
+    from apprc.user_files.installation.operations import (
+        commit_uninstall,
+        record_step,
+    )
+    import shutil
+
+    directory, root = _owned_cache(tmp_path)
+    history = root / "paseo" / "sessions"
+    history.mkdir(parents=True)
+    transcript = history / "chat.jsonl"
+    transcript.write_text("native conversation")
+    metadata = history.parent / "registry.json"
+    metadata.write_text("conversation metadata")
+    obsolete = history.parent / "stale"
+    obsolete.mkdir()
+    (obsolete / "receipt").write_text("old runtime")
+    choices = (
+        RetentionChoice(
+            "conversations", "Keep conversations?", (history, metadata)
+        ),
+    )
+    monkeypatch.setattr(
+        controller,
+        "uninstall_retention_choices",
+        lambda *args, **kwargs: choices,
+    )
+    selected = frozenset({"conversations"})
+
+    preparation = prepare_uninstall(directory, keep=selected)
+    plan = preparation.plan
+    assert plan is not None
+    assert plan.retention == selected
+    assert {item.path for item in plan.inventory.entries if item.resource} == {
+        obsolete,
+        root / "payload",
+    }
+    assert {item.path for item in plan.inventory.retained} == {
+        root,
+        history.parent,
+        history,
+        metadata,
+        root / ".apprc-owner.json",
+    }
+    assert transcript.read_text() == "native conversation"
+
+    staged = controller.stage_uninstall(plan)
+    assert staged.retention == selected
+    monkeypatch.setattr(
+        controller,
+        "uninstall_retention_choices",
+        lambda *args, **kwargs: pytest.fail(
+            "Retry must not rediscover retention"
+        ),
+    )
+    retried = prepare_uninstall(directory).plan
+    assert retried is not None and retried.inventory == plan.inventory
+    assert retried.retention == selected
+    with pytest.raises(InstallationError, match="differ"):
+        prepare_uninstall(directory, keep=frozenset({"other"}))
+
+    unexpected = root / "new-sibling"
+    unexpected.touch()
+    with pytest.raises(InstallationError, match="unexpected"):
+        _validate_retention_shell(retried, (root,))
+    unexpected.unlink()
+    metadata.unlink()
+    with pytest.raises(InstallationError, match="Retained file is missing"):
+        _validate_retention_shell(retried, (root,))
+    metadata.write_text("updated conversation metadata")
+
+    shutil.rmtree(directory / "runtimes")
+    current = record_step(
+        directory,
+        operation_id=plan.operation_id,
+        expected_revision=retried.expected_revision,
+        step=OperationStep.RUNTIME_REMOVED,
+    )
+    _remove_inventory(plan.inventory.entries)
+    _validate_retention_shell(retried, (root,))
+    assert current.revision is not None
+    current = record_step(
+        directory,
+        operation_id=plan.operation_id,
+        expected_revision=current.revision,
+        step=OperationStep.DATA_REMOVED,
+    )
+    assert current.revision is not None
+    assert (
+        commit_uninstall(
+            directory,
+            operation_id=plan.operation_id,
+            expected_revision=current.revision,
+        ).kind
+        == "retired"
+    )
+    assert transcript.read_text() == "native conversation"
+    assert metadata.read_text() == "updated conversation metadata"
+    assert not obsolete.exists()
+    assert not (root / "payload").exists()
+
+
+def test_nested_log_retention_inherits_state_ownership(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from dataclasses import replace
+
+    from apprc.definition.installation import RetentionChoice
+    from apprc.distribution.runtime import _uninstall_controller as controller
+    from apprc.distribution.runtime.uninstall_handoff import (
+        _validate_retention_shell,
+    )
+    from apprc.user_files.installation.coordination import (
+        installation_lock,
+        write_record,
+    )
+    from apprc.user_files.installation.discovery import inspect_installation
+
+    directory, _ = managed_installation(tmp_path, hooks=InstallationHooks())
+    state = tmp_path / "state"
+    logs = state / "logs"
+    logs.mkdir(parents=True)
+    (state / ".apprc-owner.json").write_text(
+        json.dumps(
+            {"schema_version": 1, "app_id": "handoff-app", "category": "state"}
+        )
+    )
+    selected = logs / "selected.log"
+    selected.touch()
+    (logs / "discard.log").touch()
+    inspection = inspect_installation(directory, app_id="handoff-app")
+    record = inspection.require_usable()
+    assert record is not None
+    placement = replace(
+        record.placement,
+        state_dir=state,
+        logs_dir=logs,
+        capabilities=frozenset({"state"}),
+    )
+    with installation_lock(directory):
+        write_record(
+            directory,
+            replace(record, placement=placement),
+            expected_revision=inspection.revision,
+        )
+    monkeypatch.setattr(
+        controller,
+        "uninstall_retention_choices",
+        lambda *args, **kwargs: (
+            RetentionChoice("selected-log", "Keep selected log?", (selected,)),
+        ),
+    )
+    plan = prepare_uninstall(directory, keep=frozenset({"selected-log"})).plan
+    assert plan is not None
+    _validate_retention_shell(plan, (state, logs))
+    _remove_inventory(
+        tuple(
+            entry
+            for entry in plan.inventory.entries
+            if entry.resource is not None
+        )
+    )
+    _validate_retention_shell(plan, (state, logs))
+    assert selected.is_file()
+    assert not (logs / "discard.log").exists()
+
+
+@pytest.mark.parametrize("keep_tree", [False, True])
+def test_named_retention_cannot_keep_a_removed_command(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, keep_tree: bool
+) -> None:
+    from dataclasses import replace
+
+    from apprc.definition.installation import OwnedOutput, RetentionChoice
+    from apprc.distribution.runtime import _uninstall_controller as controller
+    from apprc.user_files.app_home.writes import file_revision
+    from apprc.user_files.installation.coordination import (
+        installation_lock,
+        write_record,
+    )
+    from apprc.user_files.installation.discovery import inspect_installation
+
+    directory, root = _owned_cache(tmp_path)
+    command_dir = root / "bin"
+    command_dir.mkdir()
+    command = command_dir / "handoff-app"
+    command.write_text("installed launcher")
+    output = OwnedOutput("command", str(command), file_revision(command))
+    inspection = inspect_installation(directory, app_id="handoff-app")
+    record = inspection.require_usable()
+    assert record is not None
+    with installation_lock(directory):
+        write_record(
+            directory,
+            replace(record, owned_outputs=(output,)),
+            expected_revision=inspection.revision,
+        )
+    target = command_dir if keep_tree else command
+    monkeypatch.setattr(
+        controller,
+        "uninstall_retention_choices",
+        lambda *args, **kwargs: (
+            RetentionChoice("data", "Keep data?", (target,)),
+        ),
+    )
+    with pytest.raises(InstallationError, match="Retention overlaps a command"):
+        prepare_uninstall(directory, keep=frozenset({"data"}))
+    assert command.read_text() == "installed launcher"
+
+
+@pytest.mark.parametrize("target", ["external", "link", "unknown"])
+def test_retention_rejects_unsafe_paths_and_unknown_choices(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, target: str
+) -> None:
+    from apprc.definition.installation import RetentionChoice
+    from apprc.distribution.runtime import _uninstall_controller as controller
+
+    directory, root = _owned_cache(tmp_path)
+    outside = tmp_path / "outside"
+    outside.write_text("external")
+    link = root / "link"
+    link.symlink_to(outside)
+    path = link if target == "link" else outside
+    monkeypatch.setattr(
+        controller,
+        "uninstall_retention_choices",
+        lambda *args, **kwargs: (
+            RetentionChoice("keep-it", "Keep files?", (path,)),
+        ),
+    )
+    key = "typo" if target == "unknown" else "keep-it"
+    with pytest.raises(
+        InstallationError, match="retention choice|owned app data|[Ll]ink"
+    ):
+        prepare_uninstall(directory, keep=frozenset({key}))
+    assert outside.read_text() == "external"
+    assert link.is_symlink()
+
+
 def test_tree_removal_unlinks_inner_links_without_following(
     tmp_path: Path,
 ) -> None:
@@ -292,6 +538,7 @@ def test_finalization_does_not_repeat_exit_handshake_for_running_removal(
         InstallationHooks(inventory="fixture:inventory"),
         InstallationHooks(cleanup="fixture:cleanup"),
         InstallationHooks(migrate="fixture:migrate"),
+        InstallationHooks(retention="fixture:retention"),
     ],
 )
 def test_registration_rejects_unusable_callbacks_before_initializing_resources(

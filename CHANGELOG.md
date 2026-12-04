@@ -88,6 +88,10 @@ This changelog follows Keep a Changelog 2.0.0 and Semantic Versioning 2.0.0.
 
 ### ✨ Added
 
+- Applications can offer named uninstall retention choices. Interactive uninstall
+  prompts for them, and repeatable `--keep ID` options select them for dry runs
+  and unattended removal.
+
 ### 🛠️ Changed
 
 - Classify GitHub issues with priority, effort, and type labels. Backlog links

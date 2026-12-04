@@ -529,6 +529,7 @@ environment with uv before invoking its maintenance commands.
 | --- | --- |
 | `initialize` | `(context: OperationContext) -> None`; idempotent application setup after SDK resource initialization. |
 | `inventory` | `(inspection, categories, forget_retained) -> CleanupInventory`; exact resource ownership for removal. |
+| `retention` | `(inspection: InstallationInspection) -> tuple[RetentionChoice, ...]`. Read-only uninstall choices in the recorded application runtime. |
 | `cleanup` | `(context: OperationContext) -> None`; application-owned cleanup under persisted authority. |
 | `migrate` | `(plan: MigrationPlan, context: OperationContext) -> None`; application-specific migration in an application runtime. |
 
@@ -1109,7 +1110,7 @@ flowchart LR
 | `app paths [config\|appdata\|cache\|state\|logs] [--json] [--open]` | Always. Without a category, list all paths; a category prints its absolute path. Disabled category and invalid `--open` combinations exit 2. Open only an existing directory; never create it. Original authority/path failures exit nonzero without fallback locations. |
 | `app install [-e/--editable] [--preview/-p] [--smoke/-s] [--desktop] [ARGS]...` | Enabled by installation management or an explicit installer delegate. Editable registration uses the invocation's actual checkout `.venv`. With `-e`, `--desktop` explicitly requests a shortcut. With installation management, an opted-in checkout can verify or build a Source Build. Preview-enabled Source Builds advertise `--preview` and `--smoke`. Both require a managed installation. An explicit installer delegate takes precedence and receives forwarded arguments. `--help` remains local. |
 | `app recover-runtime [--yes/-y]` | Installed native command or matching setup executable. Resume the saved managed candidate or rebuild the recorded managed project at its saved placement. Confirm interactively or pass `--yes`. |
-| `app uninstall [--dry-run] [--keep-config] [--remove-repository] [--yes/-y] [--wait]` | `installation_management=True`. Preview or execute the saved removal inventory. See the [CLI uninstall guide](How-To-User-Guides.md#remove-a-managed-program) for confirmation, retention, and Windows completion. |
+| `app uninstall [--dry-run] [--keep-config] [--keep ID]... [--remove-repository] [--yes/-y] [--wait]` | `installation_management=True`. Preview or execute the saved removal inventory. See the [CLI uninstall guide](How-To-User-Guides.md#remove-a-managed-program) for confirmation, retention, and Windows completion. |
 | `app migrate [--dry-run] [--yes/-y]` | `installation_management=True`. Preview/apply exact resource migration, or resume its saved pending inventory/revision, with confirmation and quiescence checks. Unrecognized data needs application-owned inventory; recovery never rescans it silently. |
 | `app data backup/restore` | Declared appdata and corresponding provider operations. Restore confirms unless `--yes`; data means AppRC appdata, never workspace/project payloads. |
 | `app cache prune/clear`, `app state prune/reset` | Declared category and supported provider operations; preserve dry-run, confirmation and JSON controls. Host resource extensions may provide application-specific commands. |
@@ -1129,8 +1130,19 @@ unchanged.
 
 ### Saved removal inventory
 
-Standard uninstall builds whole-directory targets from saved current and retired
-resource locations. It requires matching ownership markers and safe path
+A `RetentionChoice` has a unique lowercase `key`, a single-line `prompt`,
+and a tuple of existing absolute `paths` inside recorded, owned appdata,
+cache, or state. Import it from `apprc.definition.installation`. Return an empty
+tuple when there are no choices. To register the callback, set
+`retention = "myapp.lifecycle:retention"` in the
+[installation hooks table](#application-hooks-and-command-dispatch).
+
+AppRC shows these choices for interactive `app uninstall`. Repeat `--keep ID`
+to select choices explicitly. Selected paths appear in the removal preview,
+and saved selections and the exact inventory govern any retry.
+
+Standard uninstall derives its targets from saved current and retired resource
+locations. It splits a deletion tree when it contains selected app data. It requires matching ownership markers and safe path
 boundaries, but no application-authored file inventory. A whole-directory target
 explicitly includes its contents; ordinary exact directory entries continue to
 mean empty-directory removal only. A retained editable repository is excluded.

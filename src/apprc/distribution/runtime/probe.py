@@ -38,7 +38,15 @@ from apprc.user_files.installation.coordination import installation_lock
 from apprc.user_files.installation.discovery import inspect_installation
 
 _ACTIONS = frozenset(
-    {"probe", "initialize", "doctor", "inventory", "cleanup", "migrate"}
+    {
+        "probe",
+        "initialize",
+        "doctor",
+        "inventory",
+        "cleanup",
+        "migrate",
+        "retention",
+    }
 )
 
 _LOADER = """import hashlib,sys,zipfile

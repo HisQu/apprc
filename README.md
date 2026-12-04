@@ -672,11 +672,12 @@ stateDiagram-v2
     Removed --> Installed: Install and configure again
 ```
 
-Interactive uninstall offers to keep existing configuration. Unattended
-`--yes` removes configuration unless `--keep-config` is also supplied.
-Appdata, cache, and state remain removal targets. Back up needed application
-data outside the listed targets before confirming removal. Editable uninstall
-preserves the checkout and development environment by default.
+Interactive `app uninstall` offers to keep existing configuration and any
+data the application offers as a named choice. To retain those choices in an
+unattended uninstall, pass repeatable `--keep ID` options with `--yes`. Use
+`--keep-config` separately to retain settings and secrets. Review the exact
+paths in the dry run. Editable uninstall preserves the checkout and
+development environment by default.
 
 The [removal guide](docs/How-To-User-Guides.md#remove-a-managed-program)
 defines the retention choices, ownership checks, and explicit repository removal.

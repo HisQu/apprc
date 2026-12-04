@@ -201,15 +201,10 @@ def _probe_request(request: object) -> int:
     ):
         raise ValueError("Probe request contains invalid unused fields.")
     hooks = request["hooks"]
+    base_hooks = {"initialize", "inventory", "cleanup", "migrate"}
     if (
         not isinstance(hooks, dict)
-        or set(hooks)
-        != {
-            "initialize",
-            "inventory",
-            "cleanup",
-            "migrate",
-        }
+        or not base_hooks <= set(hooks) <= (base_hooks | {"retention"})
         or any(
             value is not None and not isinstance(value, str)
             for value in hooks.values()
@@ -240,6 +235,8 @@ def _serve_request(request: object) -> int:
                 result = _serve_initialize(validated)
             elif validated.action == "inventory":
                 result = _serve_inventory(validated)
+            elif validated.action == "retention":
+                result = _serve_retention(validated)
             else:
                 result = _serve_migrate(validated)
             status = 0
@@ -280,6 +277,7 @@ def _validate_provider_request(request: object) -> _ProviderRequest:
         "initialize",
         "doctor",
         "inventory",
+        "retention",
         "cleanup",
         "migrate",
     }:
@@ -363,9 +361,9 @@ def _validate_provider_request(request: object) -> _ProviderRequest:
         or record.command_name != command_name
     ):
         raise ValueError("Application bridge identity differs from authority.")
-    if action in {"doctor", "inventory"}:
+    if action in {"doctor", "inventory", "retention"}:
         inspection.require_usable()
-    if action in {"doctor", "inventory", "cleanup", "migrate"}:
+    if action in {"doctor", "inventory", "retention", "cleanup", "migrate"}:
         if record.active_runtime is None:
             raise ValueError("Application runtime is unavailable.")
         if record.active_runtime.hooks != hooks:
@@ -458,6 +456,7 @@ def _serve_initialize(request: _ProviderRequest) -> dict[str, object]:
         hooks.inventory,
         hooks.cleanup,
         hooks.migrate,
+        hooks.retention,
     ):
         if reference is not None:
             _hook(reference)
@@ -581,6 +580,25 @@ def _serve_inventory(request: _ProviderRequest) -> dict[str, object]:
         codec.encode_cleanup_inventory(inventory)
     )
     return result
+
+
+def _serve_retention(request: _ProviderRequest) -> dict[str, object]:
+    """Collect exact retention choices without executing the cleanup hook."""
+    from apprc.definition.installation import (
+        InstallationInspection,
+        RetentionChoice,
+    )
+    from apprc.user_files.installation import codec
+
+    if request.hooks.retention is None:
+        raise ValueError("Application uninstall retention hook is unavailable.")
+    callback = cast(
+        Callable[[InstallationInspection], tuple[RetentionChoice, ...]],
+        _hook(request.hooks.retention),
+    )
+    choices = codec._encode(callback(request.inspection))
+    codec.retention_choices(choices)
+    return {"choices": choices}
 
 
 def _serve_cleanup(request: _ProviderRequest) -> tuple[dict[str, object], int]:

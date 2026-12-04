@@ -41,6 +41,7 @@ from apprc.user_files.installation.coordination import (
 )
 from apprc.user_files.installation.discovery import inspect_installation
 from apprc.user_files.installation.planning import (
+    retains_path,
     validate_cleanup,
     validate_placement,
 )
@@ -216,6 +217,7 @@ def plan_uninstall(
     complete: bool = False,
     forget_retained: bool = False,
     inventory: CleanupInventory,
+    retention: frozenset[str] = frozenset(),
 ) -> UninstallPlan:
     """Capture exact confirmed ownership targets; shared uv is never included.
 
@@ -226,13 +228,14 @@ def plan_uninstall(
     :param complete: Retire authority only when tracked cleanup is resolved.
     :param forget_retained: Explicitly leave named retained files unmanaged.
     :param inventory: Exact owner/provider enumeration, not recursive roots.
+    :param retention: Named application choices accepted at preview.
     :return: Immutable removal plan.
     """
     if record.operation is not None:
         raise InstallationError(
             "Complete the pending operation before removal. Run the application's installation diagnostics for guidance."
         )
-    if not complete and (categories or forget_retained):
+    if not complete and (categories or forget_retained or retention):
         raise InstallationError(
             "Resource removal/forgetting requires explicit complete removal."
         )
@@ -277,6 +280,7 @@ def plan_uninstall(
         categories,
         complete,
         forget_retained,
+        retention,
     )
 
 
@@ -437,6 +441,9 @@ def begin_operation(plan: OperationPlan) -> InstallationInspection:
             inventory=plan.inventory
             if isinstance(plan, UninstallPlan)
             else CleanupInventory(),
+            retention=plan.retention
+            if isinstance(plan, UninstallPlan)
+            else frozenset(),
         )
         generation = (
             plan.expected_generation
@@ -932,9 +939,7 @@ def commit_uninstall(
         for _, root in resource_roots(record.placement):
             if (root.exists() or root.is_symlink()) and not (
                 operation.forget_retained
-                and any(
-                    entry.path == root for entry in operation.inventory.retained
-                )
+                and retains_path(operation.inventory.retained, root)
             ):
                 raise InstallationError(
                     "Tracked resource roots remain; authority retained."

@@ -88,18 +88,46 @@ This changelog follows Keep a Changelog 2.0.0 and Semantic Versioning 2.0.0.
 
 ### ✨ Added
 
+### 🛠️ Changed
+
+### 🗑️ Deprecated
+
+### 🔥 Removed
+
+### 🐛 Fixed
+
+### 🔒 Security
+
+<br>
+
+## [0.40.0] - 2026-12-04 (b1)
+
+### ✨ Added
+
 - Applications can offer named uninstall retention choices. Interactive uninstall
   prompts for them, and repeatable `--keep ID` options select them for dry runs
   and unattended removal.
+
+- Add issue and contribution guidance for the ordered backlog and changelog,
+  including the issue template and acceptance workflow.
+
+- Authenticated Bash and PowerShell one-line installers accept `--beta` (`-b`)
+  and `--release-candidate` (`-rc`) to install the latest release in that channel
+  as Preview.
+
+- Allow an explicit Preview downgrade after separate consent and warn that
+  the older runtime may be unable to open the retained Preview data.
 
 ### 🛠️ Changed
 
 - Classify GitHub issues with priority, effort, and type labels. Backlog links
   keep a stable issue-number anchor when classifications change.
 
-### 🗑️ Deprecated
+- For publishers that enable the beta and RC Preview default, Preview updates
+  select the highest published beta or release candidate by package version.
 
-### 🔥 Removed
+- Keep only the latest published release candidate and its downloads on GitHub
+  across target versions. Git tags preserve previous candidates.
 
 ### 🐛 Fixed
 
@@ -109,7 +137,8 @@ This changelog follows Keep a Changelog 2.0.0 and Semantic Versioning 2.0.0.
 - When Windows denies replacement of an installed launcher, explain that
   running application processes, including servers, should be stopped before retrying.
 
-### 🔒 Security
+- Embed the application version in Windows setup executables at build time so
+  managed launchers retain it if install-time stamping fails.
 
 <br>
 

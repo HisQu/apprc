@@ -46,5 +46,8 @@
 - Keep component names and document labels fixed; use inline links to exact explanations, guides, references, and examples.
 
 ## Verification
+
+- Manual native Windows validation continues. macOS validation is deferred.
+  See [native verification](docs/Development.md#verify-on-windows).
 - Review the diff for duplicate helpers, naming drift, unnecessary abstractions, and regressions.
 - Run the project’s relevant lint, type-check, and test commands before considering the task done.

@@ -590,6 +590,10 @@ explains how to resume a checkout registration or recover a managed runtime.
 An opted-in preview has its own application identity, command, registration,
 and managed resources. It can run alongside the regular installation.
 
+For publishers that enable the Preview default, beta and RC setups target
+Preview. Run the downloaded setup under its original filename. Use a leading
+`--regular` to install or replace Regular deliberately.
+
 | Command | Result |
 | --- | --- |
 | `<setup> --preview` | Install or update the preview and leave it installed. |
@@ -625,11 +629,12 @@ An update keeps configuration in place. An uninstall that removes configuration
 leaves the next install to configure the application again.
 
 
-Interactive uninstall offers to keep existing configuration. Unattended
-`--yes` removes configuration unless `--keep-config` is also supplied.
-Appdata, cache, and state remain removal targets. Back up needed application
-data outside the listed targets before confirming removal. Editable uninstall
-preserves the checkout and development environment by default.
+Interactive `app uninstall` offers to keep existing configuration and any
+data the application offers as a named choice. To retain those choices in an
+unattended uninstall, pass repeatable `--keep ID` options with `--yes`. Use
+`--keep-config` separately to retain settings and secrets. Review the exact
+paths in the dry run. Editable uninstall preserves the checkout and
+development environment by default.
 
 The [removal guide](https://github.com/HisQu/apprc/blob/main/docs/How-To-User-Guides.md#remove-a-managed-program)
 defines the retention choices, ownership checks, and explicit repository removal.

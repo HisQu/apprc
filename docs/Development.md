@@ -728,8 +728,8 @@ resulting HTML/JS assets are real Python package data and that recipient launch
 does not invoke Bun.
 
 Use the maintained native fixtures serially. If the system temporary directory
-is memory-backed, set `TMPDIR` to an existing directory on a disk with room for
-the native builds and test installations.
+is memory-backed, set `TMPDIR` to an existing directory outside the checkout
+on a disk with room for the native builds and test installations.
 
 ```shell
 TMPDIR=/path/to/disk-backed/scratch APPRC_TEST_PYAPP=1 \
@@ -738,8 +738,9 @@ TMPDIR=/path/to/disk-backed/scratch APPRC_TEST_PYAPP=1 \
 
 The fixture retains the published setups, checksums and compact compiler reports
 under its pytest session directory. It removes each private compiler tree before
-starting the next build. Pytest retains one recent failed session by default.
-Set `XWIN_CACHE_DIR` to relocate the reusable Windows SDK. Set
+starting the next build. Pytest uses its standard history window for failed
+sessions. Use `-o tmp_path_retention_count=1` when the selected temporary parent
+is dedicated to AppRC. Set `XWIN_CACHE_DIR` to relocate the reusable Windows SDK. Set
 `CARGO_TARGET_DIR` only when you intend to maintain a shared compiler cache.
 AppRC leaves caller-selected caches under the caller's control.
 

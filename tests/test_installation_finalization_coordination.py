@@ -185,6 +185,50 @@ def test_repository_leaf_preserves_registration_that_wins_namespace_lock(
     assert (directory / "installation.json").exists()
 
 
+@pytest.mark.parametrize("shared_checkout", [True, False])
+def test_repository_leaf_preserves_sibling_registration_that_appears_after_staging(
+    tmp_path,
+    shared_checkout,
+):
+    from apprc.distribution.runtime._update_handoff import (
+        checkout_operation_lock,
+    )
+    from apprc.user_files.installation._namespace_lock import checkout_namespace
+
+    _, repository, proof, pid, token = _finalization_fixture(tmp_path)
+    sibling = tmp_path / "authority" / "preview" / "installation"
+    regular = tmp_path / "authority" / "regular" / "installation"
+    with installation_lock(regular):
+        pass
+    envelope = json.loads(proof.read_text())
+    envelope["directory"] = str(regular)
+    envelope["sibling"] = {"directory": str(sibling), "revision": None}
+    proof.write_text(json.dumps(envelope))
+    with ExitStack() as stack:
+        lock = (
+            checkout_operation_lock(checkout_namespace(repository, regular))
+            if shared_checkout
+            else installation_lock(sibling)
+        )
+        with lock:
+            process, channel = stack.enter_context(
+                _child(_run_repository_leaf, (proof, pid, token))
+            )
+            assert channel.poll(5) and channel.recv() == "lock-attempt"
+            assert not channel.poll(0.1)
+            with installation_lock(sibling):
+                write_record(
+                    sibling, installation_record(), expected_revision=None
+                )
+        assert (
+            channel.poll(5) and "Sibling installation changed" in channel.recv()
+        )
+        process.join(timeout=5)
+        assert process.exitcode == 0
+    assert (repository / "local-work").read_text() == "keep if registration won"
+    assert (sibling / "installation.json").exists()
+
+
 def test_waiting_stale_writer_cannot_recreate_retired_resource_parents(
     tmp_path: Path,
 ) -> None:

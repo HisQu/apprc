@@ -31,7 +31,10 @@ from apprc.distribution.runtime._os_integration import (
 from apprc.distribution.runtime.backend import (
     runtime_prefix,
 )
-from apprc.user_files.installation.coordination import installation_lock
+from apprc.user_files.installation.coordination import (
+    installation_lock,
+    installation_locks,
+)
 from apprc.user_files.installation.planning import resource_roots
 
 from ._candidate import (
@@ -98,7 +101,16 @@ def install_application(
         )
     directory = manager.directory
     environment = manager.environment
-    with installation_lock(directory):
+    directories = (directory,)
+    if other_app_id is not None:
+        from apprc.user_files.installation.discovery import (
+            installation_directory,
+        )
+
+        directories += (
+            installation_directory(other_app_id, environment=environment),
+        )
+    with installation_locks(*directories):
         prior = manager.inspect()
         if expected_update is not None:
             update_record = require_update_record(prior, expected_update)

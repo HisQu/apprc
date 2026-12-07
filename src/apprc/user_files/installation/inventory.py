@@ -101,21 +101,30 @@ def tree_revision(path: Path) -> str | None:
     ).hexdigest()
 
 
+def editable_checkout_root(project: Path) -> Path | None:
+    """Find the physical Git checkout root without requiring Git to be installed."""
+    for candidate in (project, *project.parents):
+        assert_no_links(candidate)
+        marker = candidate / ".git"
+        if marker.is_dir() or marker.is_file():
+            assert_no_links(marker)
+            return candidate
+    return None
+
+
 def editable_repository(project: Path) -> Path:
     """Locate the nearest Git checkout containing an editable project.
 
     :param project: Registered project directory, possibly a workspace member.
     :return: Validated Git checkout root.
     """
-    for candidate in (project, *project.parents):
-        assert_no_links(candidate)
-        marker = candidate / ".git"
-        if marker.is_dir() or marker.is_file():
-            if candidate in {Path(candidate.anchor), Path.home()}:
-                raise InstallationError(
-                    "Refusing repository deletion at a filesystem or home root."
-                )
-            return candidate
-    raise InstallationError(
-        "The editable project has no identifiable Git checkout."
-    )
+    repository = editable_checkout_root(project)
+    if repository is None:
+        raise InstallationError(
+            "The editable project has no identifiable Git checkout."
+        )
+    if repository in {Path(repository.anchor), Path.home()}:
+        raise InstallationError(
+            "Refusing repository deletion at a filesystem or home root."
+        )
+    return repository

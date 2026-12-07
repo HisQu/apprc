@@ -451,6 +451,29 @@ def read_distribution_spec(project_root: Path) -> DistributionSpec:
     )
 
 
+def select_editable_product(
+    spec: DistributionSpec, app_id: str
+) -> tuple[DistributionSpec, str | None]:
+    """Select the registered product and report its declared sibling."""
+    regular = spec.metadata.identity.app_id
+    preview = spec.metadata.preview
+    if app_id == regular:
+        return spec, preview.identity.app_id if preview is not None else None
+    if preview is None or app_id != preview.identity.app_id:
+        raise ValueError("The checkout does not declare the mounted product.")
+    return replace(
+        spec,
+        metadata=replace(
+            spec.metadata,
+            identity=preview.identity,
+            command_name=preview.command_name,
+            preview=None,
+        ),
+        display_name=preview.display_name,
+        bootstrap_env_prefix=preview.bootstrap_env_prefix,
+    ), regular
+
+
 def inspect_capabilities(apprc: AppRC) -> AppCapabilities:
     """Read registered capabilities, never application configuration values."""
     spec = apprc.schema

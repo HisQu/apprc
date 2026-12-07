@@ -742,6 +742,8 @@ def _git(cwd: Path, *arguments: str) -> str:
     "outcome",
     [
         "success",
+        "shared",
+        "shared-registration",
         "dirty",
         "ignored",
         "diverged",
@@ -840,10 +842,13 @@ def test_editable_update_uses_saved_checkout_and_reports_partial_failure(
     command_dir = tmp_path / "global command's bin"
     command_dir.mkdir()
     base = installation_record()
+    shared = outcome.startswith("shared")
+    peer_command = "coordination-preview"
+    peer = peer_command if shared else None
     record = replace(
         base,
         status="ready",
-        active_runtime=EditableCheckout(checkout, prefix),
+        active_runtime=EditableCheckout(checkout, prefix, sibling_app_id=peer),
         owned_outputs=(
             OwnedOutput(
                 "command", str(command_dir / base.command_name), "0" * 64
@@ -852,7 +857,11 @@ def test_editable_update_uses_saved_checkout_and_reports_partial_failure(
     )
     manager = InstallationManager(
         AppRC(app_id=record.identity.app_id).schema,
-        directory=tmp_path / "installation",
+        directory=(
+            tmp_path / base.identity.app_id / "installation"
+            if shared
+            else tmp_path / "installation"
+        ),
         environment={
             **os.environ,
             "GIT_WORK_TREE": str(upstream),
@@ -863,6 +872,26 @@ def test_editable_update_uses_saved_checkout_and_reports_partial_failure(
     with installation_lock(manager.directory):
         write_record(manager.directory, record, expected_revision=None)
 
+    if shared:
+        peer_directory = tmp_path / peer_command / "installation"
+        peer_record = replace(
+            installation_record(),
+            status="ready",
+            command_name=peer_command,
+            identity=replace(
+                record.identity, app_id=peer_command, commands=(peer_command,)
+            ),
+            active_runtime=EditableCheckout(
+                checkout, prefix, sibling_app_id=record.identity.app_id
+            ),
+            owned_outputs=(
+                OwnedOutput(
+                    "command", str(command_dir / peer_command), "0" * 64
+                ),
+            ),
+        )
+        with installation_lock(peer_directory):
+            write_record(peer_directory, peer_record, expected_revision=None)
     original = cast(
         Callable[..., subprocess.CompletedProcess[str]], subprocess.run
     )
@@ -883,6 +912,7 @@ def test_editable_update_uses_saved_checkout_and_reports_partial_failure(
         if command[0] in {
             sys.executable,
             str(prefix / "bin" / record.command_name),
+            str(prefix / "bin" / peer_command),
         }:
             if prepares_assets:
                 assert asset.read_text() == prepare[-1]
@@ -894,6 +924,8 @@ def test_editable_update_uses_saved_checkout_and_reports_partial_failure(
                     and outcome == "sync"
                     or command[0] != sys.executable
                     and fail_registration
+                    or command[0] == str(prefix / "bin" / peer_command)
+                    and outcome == "shared-registration"
                 )
                 else 0
             )
@@ -993,7 +1025,9 @@ def test_editable_update_uses_saved_checkout_and_reports_partial_failure(
                 "--locked",
             ]
     else:
-        assert perform() == int(outcome == "registration")
+        assert perform() == int(
+            outcome in {"registration", "shared-registration"}
+        )
 
     if outcome in {"dirty", "diverged"}:
         assert not calls and not confirmed
@@ -1016,10 +1050,27 @@ def test_editable_update_uses_saved_checkout_and_reports_partial_failure(
         assert isinstance(env := calls[0][1]["env"], dict)
         assert env["UV_PROJECT_ENVIRONMENT"] == str(prefix)
         assert "UV_ALL_EXTRAS" not in env and "GIT_WORK_TREE" not in env
-        count = 1 if outcome == "sync" else 2
+        count = 3 if shared else 1 if outcome == "sync" else 2
         assert len(calls) == count
         if count == 2:
             assert str(command_dir) in calls[1][0]
+        if shared:
+            assert peer_command in confirmed[0]
+            assert [Path(command[0]).name for command, _ in calls[1:]] == [
+                record.command_name,
+                peer_command,
+            ]
+            assert all(
+                command[-2:] == ["--apprc-update-head", end]
+                for command, _ in calls[1:]
+            )
+            if outcome == "shared-registration":
+                recovery = capsys.readouterr().err
+                assert f"{peer_command} registration needs retrying" in recovery
+                assert (
+                    f"{record.command_name} registration needs retrying"
+                    not in recovery
+                )
         if outcome == "registration":
             recovery = capsys.readouterr().err.splitlines()
             assert any("retry registration" in line for line in recovery[:-1])

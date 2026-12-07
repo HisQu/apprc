@@ -536,6 +536,9 @@ def begin_operation(plan: OperationPlan) -> InstallationInspection:
             clean_start=plan.clean_start
             if isinstance(plan, InstallPlan)
             else None,
+            repository_sibling=plan.repository_sibling
+            if isinstance(plan, UninstallPlan)
+            else None,
         )
         generation = (
             plan.expected_generation
@@ -1060,13 +1063,19 @@ def commit_uninstall(
                 raise InstallationError(
                     "Repository retirement proof has an unsafe location."
                 )
-            expected_proof = {
+            expected_proof: dict[str, object] = {
                 "directory": str(directory),
                 "app_id": record.identity.app_id,
                 "generation_id": str(record.generation_id),
                 "repository": str(repositories[0].path),
                 "revision": repositories[0].revision,
             }
+            sibling = operation.repository_sibling
+            if sibling is not None:
+                expected_proof["sibling"] = {
+                    "directory": str(sibling.directory),
+                    "revision": sibling.revision,
+                }
             if json.loads(repository_proof.read_text()) != expected_proof:
                 raise InstallationError(
                     "Repository retirement proof differs from saved authority."

@@ -1399,6 +1399,26 @@ environment and actual interpreter prefix. Compare those paths before changing
 or reinstalling an environment; activating a shell environment does not change
 the interpreter already selected by `uv run`.
 
+### Register editable Preview
+
+For an app with a declared Preview, activate the checkout environment and run:
+
+```shell
+demo app install -e -p
+```
+
+Running `demo-preview app install -e` registers the same Preview. Run
+`demo app install -e` to register Regular. You can register either product
+first. Each command has its own configuration and application data. Both run
+from the same checkout and `.venv`, so they run the same source revision.
+Use separate checkouts to compare two source revisions.
+
+Updating either product synchronizes the shared environment once and
+refreshes both registrations that use it. If one refresh fails, follow the
+retry command for that product. Uninstall either product to remove its own
+installation. To remove the checkout with `--remove-repository`, first remove
+all other registrations that depend on it.
+
 ### Start fresh when legacy Linux data blocks setup
 
 Run `demo app doctor` to see which entries block the new native data layout.
@@ -1434,9 +1454,10 @@ A checksum mismatch, an unlisted setup, or a checksum entry with no setup
 stops the command. The checkout reports when it checks setup and when it
 needs to build. The native setup then reports its installation stages.
 
-For an opted-in preview, use `demo app install --preview` to keep the preview
-installed or `demo app install --smoke` to verify and remove a fresh preview.
-Use `-e` on its own to register an Editable Source Checkout (eSC).
+For an opted-in preview, use `demo app install --preview` to keep the managed
+Preview installed or `demo app install --smoke` to verify and remove a fresh
+managed Preview. For an existing checkout environment, use
+[editable Preview registration](#register-editable-preview).
 
 You can also build and check the setup explicitly:
 

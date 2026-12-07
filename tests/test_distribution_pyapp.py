@@ -196,6 +196,183 @@ def test_first_install_backs_up_legacy_linux_appdata(
     assert (backup / "apprc.user.env").read_text() == "synthetic settings"
 
 
+@pytest.mark.parametrize("preview_first", [False, True])
+def test_editable_preview_shares_checkout_with_independent_records(
+    tmp_path: Path,
+    native_checkout: tuple[Path, Path, dict[str, str]],
+    preview_first: bool,
+) -> None:
+    source, uv, author = native_checkout
+    project = tmp_path / "checkout"
+    shutil.copytree(
+        source,
+        project,
+        ignore=shutil.ignore_patterns(".git", ".venv", ".cache", "dist"),
+    )
+    metadata = project / "pyproject.toml"
+    metadata.write_text(
+        metadata.read_text()
+        .replace(
+            "[project.scripts]\n",
+            "[project.scripts]\nfixture-preview = 'fixture_preview:main'\n",
+        )
+        .replace(
+            "'fixture_app', 'fixture_config'",
+            "'fixture_app', 'fixture_config', 'fixture_preview', 'fixture_preview_config'",
+        )
+        + "\n[tool.apprc.distribution.preview]\n"
+        "app-id = 'fixture-preview'\ncommand-name = 'fixture-preview'\n"
+        "apprc-reference = 'fixture_preview_config:APP_RC'\n"
+        "bootstrap-env-prefix = 'FIXTURE_PREVIEW'\n"
+    )
+    (project / "fixture_preview.py").write_text(
+        (project / "fixture_app.py")
+        .read_text()
+        .replace(
+            "from fixture_config import", "from fixture_preview_config import"
+        )
+    )
+    (project / "fixture_preview_config.py").write_text(
+        (project / "fixture_config.py")
+        .read_text()
+        .replace(
+            "app_id='fixture-app'",
+            "app_id='fixture-preview', bootstrap_env_prefix='FIXTURE_PREVIEW'",
+        )
+        .replace("command_name='fixture-app'", "command_name='fixture-preview'")
+    )
+    (project / ".gitignore").write_text(".venv/\n__pycache__/\n*.egg-info/\n")
+    host, commands = _host(tmp_path / "host")
+    host["PATH"] += os.pathsep + str(uv.parent) + os.pathsep + os.defpath
+    run([str(uv), "lock"], environment=host, cwd=project)
+    run(
+        [str(uv), "sync", "--locked", "--no-default-groups"],
+        environment=host,
+        cwd=project,
+    )
+    for git_args in (
+        ["init", "-qb", "main"],
+        ["add", "."],
+        ["-c", "commit.gpgsign=false", "commit", "-qm", "editable fixture"],
+    ):
+        run(["git", *git_args], environment=author, cwd=project)
+    upstream = tmp_path / "upstream.git"
+    run(
+        ["git", "clone", "--bare", str(project), str(upstream)],
+        environment=author,
+        cwd=tmp_path,
+    )
+    run(
+        ["git", "remote", "add", "origin", str(upstream)],
+        environment=author,
+        cwd=project,
+    )
+    run(["git", "fetch", "origin"], environment=author, cwd=project)
+    run(
+        ["git", "branch", "--set-upstream-to=origin/main"],
+        environment=author,
+        cwd=project,
+    )
+    prefix = project / ".venv"
+    regular = "fixture-app"
+    preview = "fixture-preview"
+    product_order = (preview, regular) if preview_first else (regular, preview)
+    help_output = run(
+        [str(prefix / "bin" / regular), "app", "install", "--help"],
+        environment=host,
+        cwd=project,
+    )
+    assert "--preview" in help_output.stdout
+    for product in product_order:
+        direct = product == regular or preview_first
+        executable = prefix / "bin" / (product if direct else regular)
+        selection = [] if direct else ["-p"]
+        run(
+            [
+                str(executable),
+                "app",
+                "install",
+                "-e",
+                *selection,
+                "--yes",
+                "--skip-setup",
+                "--command-directory",
+                str(commands),
+            ],
+            environment=host,
+            cwd=project,
+        )
+    installations = {
+        product: installation_directory(product, environment=host)
+        for product in product_order
+    }
+    records = {
+        product: _record(directory)
+        for product, directory in installations.items()
+    }
+    for product in product_order:
+        assert records[product]["status"] == "ready"
+        assert records[product]["active_runtime"]["environment"] == str(prefix)
+        assert _inspect(commands / product, host, tmp_path)["paths"] == {
+            name: records[product]["placement"].get(f"{name}_dir")
+            for name in ("config", "appdata", "cache", "state")
+        }
+    assert (
+        records[regular]["placement"]["appdata_dir"]
+        != records[preview]["placement"]["appdata_dir"]
+    )
+    blocked = run(
+        [
+            str(commands / product_order[0]),
+            "app",
+            "uninstall",
+            "--remove-repository",
+            "--yes",
+        ],
+        environment=host,
+        cwd=tmp_path,
+        check=False,
+    )
+    assert (
+        blocked.returncode != 0
+        and "still uses" in blocked.stdout + blocked.stderr
+    )
+    assert {
+        product: _record(directory)
+        for product, directory in installations.items()
+    } == records
+    if not preview_first:
+        hooks = {
+            product: Path(record["placement"]["config_dir"])
+            / "native-hook.json"
+            for product, record in records.items()
+        }
+        before = {product: hook.read_bytes() for product, hook in hooks.items()}
+        updated = run(
+            [str(commands / preview), "app", "update", "--yes"],
+            environment=host,
+            cwd=tmp_path,
+        )
+        assert updated.stdout.count("Dependencies synchronized.") == 1
+        assert all(
+            hook.read_bytes() != before[product]
+            for product, hook in hooks.items()
+        )
+    removed, survivor = product_order
+    run(
+        [str(commands / removed), "app", "uninstall", "--yes"],
+        environment=host,
+        cwd=tmp_path,
+    )
+    assert not (commands / removed).exists()
+    assert project.is_dir() and prefix.is_dir()
+    assert _record(installations[survivor])["status"] == "ready"
+    assert (
+        _inspect(commands / survivor, host, tmp_path)["paths"]["appdata"]
+        == records[survivor]["placement"]["appdata_dir"]
+    )
+
+
 def test_native_authoring_fails_closed_on_stale_source_and_binding(
     tmp_path: Path, native_product: NativeProduct
 ) -> None:

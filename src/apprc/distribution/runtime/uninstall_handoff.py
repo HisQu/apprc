@@ -842,6 +842,7 @@ def _prepare_pending_handoff(
         operation.complete,
         operation.forget_retained,
         operation.retention,
+        operation.repository_sibling,
     )
     validate_cleanup(
         inventory,
@@ -1132,6 +1133,29 @@ def _remove_selected_data(
     app_id = plan.app_id
     operation = record.operation
     assert operation is not None
+    repository_entries = [
+        entry for entry in inventory.entries if entry.kind == "repository"
+    ]
+    if repository_entries:
+        repository_entry = repository_entries[0]
+        repository_proof: dict[str, object] = {
+            "directory": str(directory),
+            "app_id": app_id,
+            "generation_id": str(plan.expected_generation),
+            "repository": str(repository_entry.path),
+            "revision": repository_entry.revision,
+        }
+        sibling = plan.repository_sibling
+        if sibling is not None:
+            repository_proof["sibling"] = {
+                "directory": str(sibling.directory),
+                "revision": sibling.revision,
+            }
+        write_bytes_atomic(
+            recovery / "repository.json",
+            (json.dumps(repository_proof, sort_keys=True) + "\n").encode(),
+            private=True,
+        )
     if OperationStep.DATA_REMOVED not in operation.steps:
         _restore_support(recovery, directory)
         _backup_support(inventory.entries, directory, recovery)
@@ -1155,23 +1179,6 @@ def _remove_selected_data(
                 (
                     json.dumps(expected_finalization, sort_keys=True) + "\n"
                 ).encode("utf-8"),
-                private=True,
-            )
-        repository_entries = [
-            entry for entry in inventory.entries if entry.kind == "repository"
-        ]
-        if repository_entries:
-            repository_entry = repository_entries[0]
-            repository_proof = {
-                "directory": str(directory),
-                "app_id": app_id,
-                "generation_id": str(plan.expected_generation),
-                "repository": str(repository_entry.path),
-                "revision": repository_entry.revision,
-            }
-            write_bytes_atomic(
-                recovery / "repository.json",
-                (json.dumps(repository_proof, sort_keys=True) + "\n").encode(),
                 private=True,
             )
         roots = tuple(root for _, root in resource_roots(record.placement))
@@ -1319,6 +1326,7 @@ def _execute_pending_handoff(
             or record.operation.complete != plan.complete
             or record.operation.forget_retained != plan.forget_retained
             or record.operation.retention != plan.retention
+            or record.operation.repository_sibling != plan.repository_sibling
             or current.revision != latest_revision
         ):
             raise InstallationError(

@@ -7,6 +7,7 @@ same lock protocol can survive removal of an editable application environment.
 from __future__ import annotations
 
 import os
+from hashlib import sha256
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -30,6 +31,34 @@ _THREAD_LOCKS = _ThreadLocks()
 
 def _identity(info: os.stat_result) -> tuple[int, int]:
     return info.st_dev, info.st_ino
+
+
+def checkout_namespace(repository: Path, installation: Path) -> Path:
+    """Put both products' checkout lock in their common native data home."""
+    key = sha256(os.fsencode(os.path.normcase(repository))).hexdigest()
+    return installation.parent.parent / ".apprc-checkouts" / key
+
+
+def _prepare_checkout_namespace(path: Path) -> None:
+    """Set up the user-owned lock namespace without touching the checkout."""
+    path.mkdir(mode=0o700, parents=True, exist_ok=True)
+    info = path.stat()
+    if os.name != "nt" and (info.st_uid != os.getuid() or info.st_mode & 0o077):
+        raise ValueError(f"Checkout lock directory is not private: {path}.")
+
+
+def checkout_operation_lock(
+    directory: Path, *, guard_path: Callable[[Path], None]
+):
+    """Use the namespace lock with checkout-specific path and ownership checks."""
+
+    def prepare(path: Path) -> None:
+        guard_path(path)
+        _prepare_checkout_namespace(path)
+
+    return namespace_lock(
+        directory, prepare_directory=prepare, guard_path=guard_path
+    )
 
 
 @contextmanager

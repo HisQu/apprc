@@ -5,10 +5,12 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 from collections.abc import Mapping
 from pathlib import Path
+from contextlib import nullcontext
 from typing import TYPE_CHECKING
 from uuid import UUID
 
@@ -36,7 +38,7 @@ from apprc.distribution.runtime.backend import (
 from apprc.distribution.runtime.probe import (
     _probe_runtime_observations,
 )
-from apprc.user_files.installation.coordination import installation_lock
+from apprc.user_files.installation.coordination import installation_locks
 
 from ._commands import (
     command_filename,
@@ -72,6 +74,7 @@ def register_editable_application(
     command_directory: Path | None = None,
     assume_yes: bool = False,
     expected_update: tuple[UUID, str] | None = None,
+    expected_update_head: str | None = None,
     clean_start: CleanStartPlan | None = None,
 ) -> InstallationInspection:
     """Register the existing checkout environment without managing its files."""
@@ -98,7 +101,9 @@ def register_editable_application(
             f"Editable registration requires environment {expected_environment}; "
             f"selected environment: {environment_path}."
         )
-    runtime = EditableCheckout(project, environment_path, runtime.hooks)
+    runtime = EditableCheckout(
+        project, environment_path, runtime.hooks, runtime.sibling_app_id
+    )
     if not matches_interpreter:
         raise InstallationError(
             "The current interpreter is not this checkout's .venv. "
@@ -112,7 +117,53 @@ def register_editable_application(
         )
     environment = manager.environment
     _validate_editable_metadata(interpreter, identity, environment)
-    with installation_lock(manager.directory):
+    sibling = runtime.sibling_app_id
+    directories = (manager.directory,)
+    if sibling is not None:
+        from apprc.distribution.runtime._update_handoff import (
+            checkout_operation_lock,
+        )
+        from apprc.user_files.installation._namespace_lock import (
+            checkout_namespace,
+        )
+        from apprc.user_files.installation.inventory import (
+            editable_checkout_root,
+        )
+
+        checkout_lock = checkout_operation_lock(
+            checkout_namespace(
+                editable_checkout_root(project) or project, manager.directory
+            )
+        )
+        from apprc.user_files.installation.discovery import (
+            installation_directory,
+        )
+
+        directories += (
+            installation_directory(sibling, environment=environment),
+        )
+    else:
+        checkout_lock = nullcontext()
+    with checkout_lock, installation_locks(*directories):
+        if not resolve_editable_environment(project).samefile(environment_path):
+            raise InstallationError(
+                "The checkout no longer selects the recorded environment."
+            )
+        if expected_update_head is not None:
+            from apprc.distribution.runtime._update_handoff import _git_value
+
+            git = shutil.which("git", path=environment.get("PATH", ""))
+            if (
+                expected_update is None
+                or git is None
+                or _git_value(
+                    git, project, "rev-parse", "HEAD", env=environment
+                )
+                != expected_update_head
+            ):
+                raise InstallationError(
+                    "The checkout changed after synchronization. Run update again."
+                )
         prior = manager.inspect()
         previous = prior.record
         if expected_update is not None:
@@ -170,6 +221,22 @@ def register_editable_application(
                 uv, command_directory, environment, forbidden
             )
         global_command = selected_directory / command_filename(command_name)
+        if sibling is not None:
+            from apprc.distribution.runtime._native_product import (
+                check_other_product_paths,
+            )
+            from apprc.user_files.installation.planning import resource_roots
+
+            check_other_product_paths(
+                (
+                    manager.directory,
+                    global_command,
+                    *(path for _, path in resource_roots(placement)),
+                ),
+                sibling,
+                environment,
+                reserve_native_paths=True,
+            )
         prior_outputs = previous.owned_outputs if previous is not None else ()
         pending_publication = _command_publication.pending_publication(manager)
         publication_authority = _command_publication.authorized_outputs(

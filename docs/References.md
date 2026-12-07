@@ -372,6 +372,7 @@ and [author guidance for running both identities](Development.md#verify-an-opted
 | `<app> update` | Root alias enabled by default. Set `AppRC(update_alias=False)` to reserve the root name for the host. |
 | `--version VERSION`, `-v VERSION` | Select a published release by exact GitHub tag, package version, or Windows numeric version. Applies to release installations. With no selector, opted-in Preview updates use the highest published beta or release candidate. Other release installations use the latest stable release. |
 | `update --preview` | Update the existing managed preview through either update spelling. The update uses the preview's saved installation and release source. |
+| `app install -e -p`, `app install --editable --preview` | Register the declared editable Preview using the current checkout environment. The Preview command also accepts `app install -e`. |
 | `app install --preview --version VERSION` | From a managed application, install the selected published release as Preview. The version option uses the same tag and version lookup as update. An existing preview follows normal setup replacement confirmation. |
 | `--yes`, `-y` | Apply an available update without prompting. An unattended Preview downgrade also requires `--allow-downgrade`. |
 | `--allow-downgrade` | Acknowledge a downgrade for an unattended Preview update. Requires a managed Preview target, `--version`, and `--yes`. |
@@ -418,6 +419,10 @@ by Git so the checkout remains clean for future updates. Preparation runs on
 every confirmed editable update, including when Git is current. A nonzero exit
 or a failure to start stops the update before dependency sync and registration.
 The selected Git revision and any files written by the command remain in place.
+For Regular and Preview sharing a checkout and environment, Git and environment
+changes use one checkout lock and one sync. Registration refresh uses each
+product's captured generation and revision. `--remove-repository` checks for
+other registrations before staging removal and at final deletion.
 See [Update an application](How-To-User-Guides.md#update-an-application) for retry
 instructions.
 
@@ -1120,7 +1125,7 @@ flowchart LR
 | --- | --- |
 | `app doctor [--verbose] [--json]` | Always. Aggregate local/read-only installation, path, ownership, boundary and config diagnostics; no host business factories or remote services. JSON contract below. |
 | `app paths [config\|appdata\|cache\|state\|logs] [--json] [--open]` | Always. Without a category, list all paths; a category prints its absolute path. Disabled category and invalid `--open` combinations exit 2. Open only an existing directory; never create it. Original authority/path failures exit nonzero without fallback locations. |
-| `app install [-e/--editable] [--preview/-p] [--smoke/-s] [--desktop] [ARGS]...` | Enabled by installation management or an explicit installer delegate. Editable registration uses the invocation's actual checkout `.venv`. With `-e`, `--desktop` explicitly requests a shortcut. With installation management, an opted-in checkout can verify or build a Source Build. Preview-enabled Source Builds advertise `--preview` and `--smoke`. Both require a managed installation. An explicit installer delegate takes precedence and receives forwarded arguments. `--help` remains local. |
+| `app install [-e/--editable] [--preview/-p] [--smoke/-s] [--desktop] [ARGS]...` | Enabled by installation management or an explicit installer delegate. Editable registration uses the invocation's actual checkout `.venv`. With `-e`, `--desktop` explicitly requests a shortcut. With installation management, an opted-in checkout can verify or build a Source Build. A declared Preview accepts `--editable --preview` in a checkout. `--smoke` uses a managed Preview setup. An explicit installer delegate takes precedence and receives forwarded arguments. `--help` remains local. |
 | `app recover-runtime [--yes/-y]` | Installed native command or matching setup executable. Resume the saved managed candidate or rebuild the recorded managed project at its saved placement. Confirm interactively or pass `--yes`. |
 | `app uninstall [--dry-run] [--keep-config] [--keep ID]... [--remove-repository] [--yes/-y] [--wait]` | `installation_management=True`. Preview or execute the saved removal inventory. See the [CLI uninstall guide](How-To-User-Guides.md#remove-a-managed-program) for confirmation, retention, and Windows completion. |
 | `app migrate [--dry-run] [--yes/-y]` | `installation_management=True`. Preview/apply exact resource migration, or resume its saved pending inventory/revision, with confirmation and quiescence checks. Unrecognized data needs application-owned inventory; recovery never rescans it silently. |

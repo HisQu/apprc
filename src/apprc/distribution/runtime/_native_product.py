@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import hashlib
+import tomllib
 import zipfile
 from collections.abc import Mapping
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-from apprc.definition.installation import InstallationError
+from apprc.definition.installation import EditableCheckout, InstallationError
 from apprc.distribution.models import (
     NativeBinding,
     _PREVIEW_ALIAS_MEMBER,
@@ -16,6 +18,77 @@ from apprc.distribution.models import (
     read_native_bindings,
     read_preview_default,
 )
+
+
+if TYPE_CHECKING:
+    from apprc.definition.installation import InstallationInspection
+
+
+def inspect_editable_sibling(
+    directory: Path, app_id: str, runtime: EditableCheckout
+) -> InstallationInspection | None:
+    """Look up the declared sibling, including Regular records saved before Preview."""
+    from apprc.user_files.installation.discovery import inspect_installation
+
+    sibling = runtime.sibling_app_id
+    if sibling is None and (runtime.project / "pyproject.toml").is_file():
+        with (runtime.project / "pyproject.toml").open("rb") as stream:
+            document = tomllib.load(stream)
+        try:
+            document["tool"]["apprc"]["distribution"]["preview"]
+        except (KeyError, TypeError):
+            return None
+        from apprc.distribution.metadata import (
+            read_distribution_spec,
+            select_editable_product,
+        )
+
+        _, sibling = select_editable_product(
+            read_distribution_spec(runtime.project), app_id
+        )
+    if sibling is None:
+        return None
+    if sibling.casefold() == app_id.casefold():
+        raise InstallationError(
+            "Editable sibling identity matches the active product."
+        )
+    other = directory.parent.parent / sibling / directory.name
+    inspection = inspect_installation(other, app_id=sibling)
+    if inspection.status == "invalid":
+        raise InstallationError(
+            f"Cannot verify the {sibling} registration. Inspect its installation first."
+        )
+    return inspection
+
+
+def check_checkout_unused(
+    repository: Path, sibling: InstallationInspection | None
+) -> None:
+    """Protect a checkout used by an active or pending sibling installation."""
+    if sibling is None or sibling.record is None:
+        return
+    record = sibling.record
+    operation = record.operation
+    intended = operation.intended if operation is not None else None
+    for runtime in (
+        record.active_runtime,
+        intended.runtime if intended is not None else None,
+    ):
+        if isinstance(runtime, EditableCheckout) and any(
+            path.resolve().is_relative_to(repository)
+            for path in (runtime.project, runtime.environment)
+        ):
+            raise InstallationError(
+                f"The {record.command_name} registration still uses {repository}. Uninstall it before removing this checkout."
+            )
+
+    from apprc.distribution.runtime._uninstall_controller import (
+        check_protected_removal_paths,
+    )
+
+    check_protected_removal_paths(
+        (repository,), _protected_product_paths(sibling)
+    )
 
 
 def read_products(
@@ -94,7 +167,6 @@ def check_other_product_paths(
         installation_directory,
         native_user_directories,
     )
-    from apprc.user_files.installation.planning import resource_roots
 
     directory = installation_directory(other_app_id, environment=environment)
     inspection = inspect_installation(directory, app_id=other_app_id)
@@ -102,11 +174,20 @@ def check_other_product_paths(
         raise InstallationError(
             f"Cannot verify separation from {other_app_id}. Inspect its installation first."
         )
-    protected = [directory]
+    protected = list(_protected_product_paths(inspection))
     if reserve_native_paths:
         protected.extend(
             native_user_directories(other_app_id, environment=environment)
         )
+    check_protected_removal_paths(paths, tuple(protected))
+
+
+def _protected_product_paths(
+    inspection: InstallationInspection,
+) -> tuple[Path, ...]:
+    from apprc.user_files.installation.planning import resource_roots
+
+    protected = [inspection.directory]
     record = inspection.record
     if record is not None:
         protected.extend(path for _, path in resource_roots(record.placement))
@@ -126,4 +207,4 @@ def check_other_product_paths(
                     for _, path in resource_roots(operation.intended.placement)
                 )
             protected.extend(output.path for output in operation.publication)
-    check_protected_removal_paths(paths, tuple(protected))
+    return tuple(protected)

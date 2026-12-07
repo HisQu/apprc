@@ -564,6 +564,11 @@ Applications can declare an [asset preparation command](docs/References.md#appli
 that runs before editable dependency sync and registration. Update support
 depends on the version the application ships.
 
+From an editable checkout, `yourapp app install -e -p` and
+`yourapp-preview app install -e` register the declared Preview. Regular and
+Preview use their own configuration and data while sharing the checkout
+and environment. See [Register editable Preview](docs/How-To-User-Guides.md#register-editable-preview).
+
 For a managed app with a preview identity, use
 `yourapp app install --preview --version VERSION` to install a published release
 as Preview. When the publisher makes beta and release-candidate setups

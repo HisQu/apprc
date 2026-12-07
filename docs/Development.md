@@ -783,6 +783,13 @@ the CLI, configuration, or hooks load. Supply a distinct app ID, command,
 and bootstrap environment prefix. Keep both identities in the committed
 source snapshot. See [the preview declaration](References.md#preview-identity).
 
+For an editable checkout, test `app install -e -p` through the Regular command
+and `app install -e` through the Preview command. Verify that both products
+launch from one environment with separate configuration and appdata. Verify
+that either update synchronizes that environment once, that each registration
+refresh uses its own saved authority, and that repository removal checks the
+sibling again in the detached finalizer.
+
 The application owns the TCP ports and socket paths it binds at runtime.
 If regular and preview installations can run concurrently, give each identity
 its own defaults for those endpoints and keep them configurable. For a server

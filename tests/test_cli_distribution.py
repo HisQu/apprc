@@ -554,22 +554,43 @@ def test_checkout_install_help_omits_preview_without_opt_in(
     assert "--smoke" not in result.output
 
 
-def test_checkout_does_not_register_regular_editable_for_preview(
-    checkout: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+@pytest.mark.parametrize("flags", [["-ep"], ["--editable", "--preview"]])
+def test_checkout_routes_editable_preview_to_selected_command(
+    checkout, monkeypatch, flags
+):
     from apprc.interfaces.cli import installation_command
 
     _enable_preview(checkout)
+    observed = []
+    monkeypatch.setattr(
+        installation_command,
+        "_delegate_editable_preview",
+        lambda ctx, **options: observed.append(options) or 0,
+    )
     monkeypatch.setattr(
         installation_command,
         "_register_editable",
-        lambda *args, **kwargs: pytest.fail("registered regular editable"),
+        lambda *a, **k: pytest.fail("registered Regular instead of Preview"),
     )
-    args = ["app", "install", "-ep"]
+    args = ["app", "install", *flags, "--yes", "--skip-setup"]
+    result = CliRunner().invoke(_app(args, installation_management=True), args)
+    assert result.exit_code == 0, result.output
+    assert observed == [
+        {
+            "maintenance_group": "app",
+            "command_directory": None,
+            "assume_yes": True,
+            "skip_setup": True,
+            "desktop": False,
+        }
+    ]
+
+
+def test_checkout_cannot_combine_editable_and_smoke(checkout):
+    _enable_preview(checkout)
+    args = ["app", "install", "-e", "--smoke"]
     result = CliRunner().invoke(_app(args, installation_management=True), args)
     assert result.exit_code == 2
-    assert (
-        "--editable cannot be combined with --preview or --smoke"
-        in _plain_message(result.output)
+    assert "--editable cannot be combined with --smoke" in _plain_message(
+        result.output
     )

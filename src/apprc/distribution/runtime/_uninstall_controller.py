@@ -25,6 +25,7 @@ from apprc.definition.installation import (
     InstallationDiagnostic,
     InstallationError,
     InstallationInspection,
+    RepositorySibling,
     InstallationRecord,
     InventoryEntry,
     RuntimeSlot,
@@ -516,6 +517,7 @@ def _resume_uninstall(
         operation.complete,
         operation.forget_retained,
         operation.retention,
+        operation.repository_sibling,
     )
 
 
@@ -555,6 +557,7 @@ def prepare_uninstall(
             "Named retention requires ordinary uninstall planning."
         )
     repository = None
+    repository_sibling = None
     pending_operation = record.operation
     saved_repositories = (
         tuple(
@@ -582,6 +585,19 @@ def prepare_uninstall(
                     "--remove-repository requires an editable installation."
                 )
             repository = editable_repository(record.active_runtime.project)
+            from apprc.distribution.runtime._native_product import (
+                check_checkout_unused,
+                inspect_editable_sibling,
+            )
+
+            sibling = inspect_editable_sibling(
+                directory, record.identity.app_id, record.active_runtime
+            )
+            check_checkout_unused(repository, sibling)
+            if sibling is not None:
+                repository_sibling = RepositorySibling(
+                    sibling.directory, sibling.revision
+                )
         if directory == repository or directory.is_relative_to(repository):
             raise InstallationError(
                 "Repository removal overlaps installation authority."
@@ -841,6 +857,7 @@ def prepare_uninstall(
             inventory=selected_inventory,
             retention=retention,
         )
+        plan = replace(plan, repository_sibling=repository_sibling)
     except (InstallationError, ValueError) as error:
         diagnostic = InstallationDiagnostic(
             "uninstall-preview-unavailable",
@@ -870,10 +887,77 @@ def stage_uninstall(
     :param manager_executable: Authenticated native manager, when setup initiated it.
     :return: Plan carrying the exact pending-authority revision.
     """
+    repository = next(
+        (
+            entry.path
+            for entry in plan.inventory.entries
+            if entry.kind == "repository"
+        ),
+        None,
+    )
+    if repository is None:
+        return _stage_uninstall(plan, manager_executable)
+    from apprc.distribution.runtime._update_handoff import (
+        checkout_operation_lock,
+    )
+    from apprc.user_files.installation._namespace_lock import checkout_namespace
+
+    with checkout_operation_lock(checkout_namespace(repository)):
+        return _stage_uninstall(plan, manager_executable)
+
+
+def _stage_uninstall(
+    plan: UninstallPlan, manager_executable: Path | None
+) -> UninstallPlan:
     current = inspect_saved(plan.directory)
     record = current.record
     if record is None:
         raise InstallationError("Saved uninstall requires valid authority.")
+    sibling = plan.repository_sibling
+    repository = next(
+        (
+            entry.path
+            for entry in plan.inventory.entries
+            if entry.kind == "repository"
+        ),
+        None,
+    )
+    if repository is not None and isinstance(
+        record.active_runtime, EditableCheckout
+    ):
+        from apprc.distribution.runtime._native_product import (
+            check_checkout_unused,
+            inspect_editable_sibling,
+        )
+
+        observed_sibling = inspect_editable_sibling(
+            plan.directory, plan.app_id, record.active_runtime
+        )
+        check_checkout_unused(repository, observed_sibling)
+        expected = (
+            RepositorySibling(
+                observed_sibling.directory, observed_sibling.revision
+            )
+            if observed_sibling is not None
+            else None
+        )
+        if expected != sibling:
+            raise InstallationError(
+                "The sibling installation changed. Review checkout removal again."
+            )
+    elif sibling is not None:
+        from apprc.user_files.installation.discovery import inspect_installation
+
+        observed = inspect_installation(
+            sibling.directory, app_id=sibling.directory.parent.name
+        )
+        if (
+            observed.status == "invalid"
+            or observed.revision != sibling.revision
+        ):
+            raise InstallationError(
+                "The sibling installation changed. Review checkout removal again."
+            )
     _manager_executable(record, plan.directory, manager_executable)
     operation = record.operation
     if operation is not None:
@@ -886,6 +970,7 @@ def stage_uninstall(
             or operation.complete != plan.complete
             or operation.forget_retained != plan.forget_retained
             or operation.retention != plan.retention
+            or operation.repository_sibling != plan.repository_sibling
         ):
             raise InstallationError(
                 "A different installation operation is pending."

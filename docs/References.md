@@ -372,6 +372,7 @@ and [author guidance for running both identities](Development.md#verify-an-opted
 | `<app> update` | Root alias enabled by default. Set `AppRC(update_alias=False)` to reserve the root name for the host. |
 | `--version VERSION`, `-v VERSION` | Select a published release by exact GitHub tag, package version, or Windows numeric version. Applies to release installations. With no selector, opted-in Preview updates use the highest published beta or release candidate. Other release installations use the latest stable release. |
 | `update --preview` | Update the existing managed preview through either update spelling. The update uses the preview's saved installation and release source. |
+| `app install -e -p`, `app install --editable --preview` | Register the declared editable Preview using the current checkout environment. The Preview command also accepts `app install -e`. |
 | `app install --preview --version VERSION` | From a managed application, install the selected published release as Preview. The version option uses the same tag and version lookup as update. An existing preview follows normal setup replacement confirmation. |
 | `--yes`, `-y` | Apply an available update without prompting. An unattended Preview downgrade also requires `--allow-downgrade`. |
 | `--allow-downgrade` | Acknowledge a downgrade for an unattended Preview update. Requires a managed Preview target, `--version`, and `--yes`. |
@@ -418,6 +419,10 @@ by Git so the checkout remains clean for future updates. Preparation runs on
 every confirmed editable update, including when Git is current. A nonzero exit
 or a failure to start stops the update before dependency sync and registration.
 The selected Git revision and any files written by the command remain in place.
+For Regular and Preview sharing a checkout and environment, Git and environment
+changes use one checkout lock and one sync. Registration refresh uses each
+product's captured generation and revision. `--remove-repository` checks for
+other registrations before staging removal and at final deletion.
 See [Update an application](How-To-User-Guides.md#update-an-application) for retry
 instructions.
 

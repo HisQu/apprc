@@ -213,6 +213,7 @@ def mount_installation_group(
     installer_entrypoint: Callable[[Sequence[str]], int] | None = None,
     checkout_installation: bool = False,
     preview_options: bool = False,
+    editable_preview: bool = False,
     native_management: bool = False,
 ) -> typer.Typer:
     """Register explicitly enabled installation actions on a maintenance group."""
@@ -294,8 +295,16 @@ def mount_installation_group(
                 False,
                 "--preview",
                 "-p",
-                hidden=not (preview_options or native_management),
-                help="Install or update the preview and leave it installed.",
+                hidden=not (
+                    preview_options or editable_preview or native_management
+                ),
+                help=(
+                    "Install managed Preview, or register editable Preview with --editable."
+                    if preview_options and editable_preview
+                    else "Register editable Preview with --editable."
+                    if editable_preview
+                    else "Install or update the preview and leave it installed."
+                ),
             ),
             smoke: bool = typer.Option(
                 False,
@@ -316,9 +325,14 @@ def mount_installation_group(
                 hidden=True,
                 help="Expected installation revision for an update.",
             ),
+            update_head: str | None = typer.Option(
+                None, "--apprc-update-head", hidden=True
+            ),
         ) -> None:
-            if (update_generation is None) != (update_revision is None) or (
-                update_generation is not None and not editable
+            if (
+                (update_generation is None) != (update_revision is None)
+                or (update_generation is not None and not editable)
+                or (update_head is not None and update_generation is None)
             ):
                 raise typer.BadParameter("Invalid editable update authority.")
             try:
@@ -337,9 +351,9 @@ def mount_installation_group(
                     "Editable installation received unsupported arguments: "
                     + " ".join(ctx.args)
                 )
-            if editable and (preview or smoke):
+            if editable and smoke:
                 raise typer.BadParameter(
-                    "--editable cannot be combined with --preview or --smoke."
+                    "--editable cannot be combined with --smoke."
                 )
             if native_management and smoke:
                 raise typer.BadParameter(
@@ -357,6 +371,25 @@ def mount_installation_group(
                     raise typer.BadParameter(
                         "Editable installation requires AppRC installation management."
                     )
+                if preview:
+                    if not editable_preview:
+                        raise typer.BadParameter(
+                            "This checkout does not declare an editable Preview."
+                        )
+                    try:
+                        code = _delegate_editable_preview(
+                            ctx,
+                            maintenance_group=maintenance_group_name,
+                            command_directory=command_directory,
+                            assume_yes=assume_yes,
+                            skip_setup=skip_setup,
+                            desktop=desktop,
+                        )
+                    except (OSError, ValueError) as error:
+                        raise typer.BadParameter(str(error)) from error
+                    if code:
+                        raise typer.Exit(code=code)
+                    return
                 from apprc.distribution.runtime._install_progress import (
                     InstallProgress,
                     installation_progress,
@@ -376,11 +409,8 @@ def mount_installation_group(
                             ctx,
                             command_directory=command_directory,
                             assume_yes=assume_yes,
-                            **(
-                                {"expected_update": expected_update}
-                                if expected_update is not None
-                                else {}
-                            ),
+                            expected_update=expected_update,
+                            expected_update_head=update_head,
                         )
                 except OSError as exc:
                     output.failed(_installation_error_message(exc))
@@ -474,6 +504,10 @@ def mount_installation_group(
                 for token in ctx.meta["apprc.installation.arguments"]
                 if token != "--"
             )
+            if preview and editable_preview and not preview_options:
+                raise typer.BadParameter(
+                    "Use --editable with --preview in this checkout."
+                )
             if preview_options and (preview or smoke):
                 # > Setup selects its identity before interpreting the remaining options.
                 arguments = ("--smoke" if smoke else "--preview", *ctx.args)
@@ -972,12 +1006,69 @@ def _migration_bridge(
     return invoke
 
 
+def _delegate_editable_preview(
+    ctx: typer.Context,
+    *,
+    maintenance_group: str,
+    command_directory: Path | None,
+    assume_yes: bool,
+    skip_setup: bool,
+    desktop: bool,
+) -> int:
+    """Run the checkout's Preview console command with its own application state."""
+    from apprc.distribution.runtime.backend import runtime_command
+    from apprc.interfaces._terminal_console import color_environment
+    from apprc.interfaces.cli.context import cli_runtime_options_to_args
+    from apprc.user_files.app_home.locations import assert_no_links
+
+    context = _inspection(ctx)
+    command = context.manager.spec.command_name or Path(sys.argv[0]).stem
+    guidance = f"Run the checkout's Preview command with `{maintenance_group} install -e`."
+    project, prefix, spec, _ = _validate_editable_checkout(
+        context, command, guidance
+    )
+    preview = spec.metadata.preview
+    if preview is None:
+        raise ValueError(
+            f"This checkout does not declare another Preview product. {guidance}"
+        )
+    executable = runtime_command(
+        context.manager.directory,
+        EditableCheckout(project, prefix),
+        preview.command_name,
+    )
+    assert_no_links(executable)
+    if not executable.is_file():
+        raise ValueError(
+            f"Preview command is unavailable at {executable}. {guidance}"
+        )
+    args = [
+        str(executable),
+        *cli_runtime_options_to_args(context.runtime_options),
+        maintenance_group,
+        "install",
+        "--editable",
+    ]
+    if command_directory is not None:
+        args.extend(("--command-directory", str(command_directory)))
+    if assume_yes:
+        args.append("--yes")
+    if skip_setup:
+        args.append("--skip-setup")
+    if desktop:
+        args.append("--desktop")
+    return subprocess.run(
+        args, env=color_environment(context.environment, ctx.color), check=False
+    ).returncode
+
+
 def _register_editable(
     ctx: typer.Context,
     *,
     command_directory: Path | None,
     assume_yes: bool,
     expected_update: tuple[UUID, str] | None = None,
+    expected_update_head: str | None = None,
 ) -> InstallationInspection:
     """Validate the mounted command's existing editable uv checkout."""
     context = _inspection(ctx)
@@ -998,8 +1089,8 @@ def _register_editable(
         f"Run `uv run --locked {command} {maintenance_group} "
         "install -e` from the checkout."
     )
-    project_root, prefix, distribution_spec = _validate_editable_checkout(
-        context, command, guidance
+    project_root, prefix, distribution_spec, sibling_app_id = (
+        _validate_editable_checkout(context, command, guidance)
     )
     placement, clean_start = _editable_placement(
         context,
@@ -1050,6 +1141,7 @@ def _register_editable(
                     project=project_root,
                     environment=prefix,
                     hooks=distribution_spec.hooks,
+                    sibling_app_id=sibling_app_id,
                 ),
                 placement,
                 command_name=command,
@@ -1058,6 +1150,7 @@ def _register_editable(
                 assume_yes=assume_yes,
                 clean_start=clean_start,
                 expected_update=expected_update,
+                expected_update_head=expected_update_head,
             )
     except OSError as exc:
         exc.add_note(guidance)
@@ -1072,7 +1165,7 @@ def _validate_editable_checkout(
     context: InstallationCommandContext,
     command: str,
     guidance: str,
-) -> tuple[Path, Path, DistributionSpec]:
+) -> tuple[Path, Path, DistributionSpec, str | None]:
     """Authenticate installed checkout metadata and interpreter identity."""
     try:
         cwd = Path.cwd().resolve(strict=True)
@@ -1086,10 +1179,17 @@ def _validate_editable_checkout(
     expected_environment: Path | None = None
     project_root: Path | None = None
     distribution_spec = None
+    sibling_app_id = None
     distribution = None
     try:
+        from apprc.definition.app_config._validation import (
+            environment_key_prefix,
+        )
         from apprc.definition.resolution import resolve_editable_environment
-        from apprc.distribution.metadata import read_distribution_spec
+        from apprc.distribution.metadata import (
+            read_distribution_spec,
+            select_editable_product,
+        )
 
         record = context.inspection.record
         expected_identity = (
@@ -1107,12 +1207,20 @@ def _validate_editable_checkout(
         )
         installed_name = _distribution_name(distribution.metadata["Name"])
         project_root = source_root.resolve(strict=True)
-        distribution_spec = read_distribution_spec(project_root)
+        declared = read_distribution_spec(project_root)
+        distribution_spec, sibling_app_id = select_editable_product(
+            declared, context.manager.spec.app_id
+        )
         identity = distribution_spec.metadata.identity
+        preview_prefix_mismatch = (
+            identity.app_id != declared.metadata.identity.app_id
+            and environment_key_prefix(distribution_spec.bootstrap_env_prefix)
+            != context.manager.spec.bootstrap_env_prefix
+        )
         if (
             installed_name != identity.distribution
             or distribution.version != distribution_spec.metadata.version
-            or identity.app_id != context.manager.spec.app_id
+            or preview_prefix_mismatch
             or command not in identity.commands
             or (expected_identity is not None and identity != expected_identity)
             or (
@@ -1206,7 +1314,7 @@ def _validate_editable_checkout(
             f"Console command {command!r} is unavailable at {executable}. {guidance}"
         )
 
-    return project_root, prefix, distribution_spec
+    return project_root, prefix, distribution_spec, sibling_app_id
 
 
 def _editable_placement(

@@ -36,8 +36,10 @@ from apprc.distribution._release_assets import (
 )
 from apprc.distribution.runtime._process_waiter import update_process_identities
 from apprc.distribution.runtime._update_handoff import (
+    EditableRefresh,
     UpdateWork,
     _git_value,
+    checkout_operation_lock,
     run_update,
 )
 from apprc.distribution.runtime.backend import (
@@ -53,7 +55,9 @@ from apprc.distribution.runtime.installation._transaction import (
 )
 from apprc.user_files.app_home.locations import assert_no_links
 from apprc.user_files.app_home.permissions import set_windows_private_acl
+from apprc.user_files.installation._namespace_lock import checkout_namespace
 from apprc.user_files.installation.coordination import installation_lock
+from apprc.user_files.installation.inventory import editable_checkout_root
 
 if TYPE_CHECKING:
     from packaging.version import Version
@@ -374,6 +378,51 @@ def _editable_preparation(
     return prepare
 
 
+def _editable_refresh(
+    record: InstallationRecord,
+    runtime: EditableCheckout,
+    authority: Path,
+    revision: str,
+    maintenance_group: str,
+    candidate: str,
+) -> EditableRefresh:
+    command_dir = recorded_command_directory(record, authority.parent)
+    if command_dir is None:
+        raise InstallationError(
+            f"The {record.command_name} registration has no recorded command location."
+        )
+    command = str(
+        runtime_command(authority.parent, runtime, record.command_name)
+    )
+    retry = [
+        command,
+        maintenance_group,
+        "install",
+        "--editable",
+        "--yes",
+        "--skip-setup",
+        "--command-directory",
+        str(command_dir),
+    ]
+    return {
+        "command": [
+            *retry,
+            "--apprc-update-generation",
+            str(record.generation_id),
+            "--apprc-update-revision",
+            revision,
+            "--apprc-update-head",
+            candidate,
+        ],
+        "retry": _retry_command(retry),
+        "executables": [
+            output.path
+            for output in record.owned_outputs
+            if output.kind == "command"
+        ],
+    }
+
+
 def _editable_update(
     record: InstallationRecord,
     runtime: EditableCheckout,
@@ -417,15 +466,21 @@ def _editable_update(
             "The checkout must be on a branch with a configured upstream."
         ) from error
     head = _git_value(git, cwd, "rev-parse", "HEAD", env=environment)
-    subprocess.run([git, "-C", str(cwd), "fetch"], env=environment, check=True)
-    candidate = _git_value(
-        git,
-        cwd,
-        "rev-parse",
-        "--verify",
-        "@{upstream}^{commit}",
-        env=environment,
-    )
+    checkout = editable_checkout_root(project) or project
+    shared_lock = checkout_namespace(checkout)
+    with checkout_operation_lock(shared_lock):
+        subprocess.run(
+            [git, "-C", str(cwd), "fetch"], env=environment, check=True
+        )
+        candidate = _git_value(
+            git,
+            cwd,
+            "rev-parse",
+            "--verify",
+            "@{upstream}^{commit}",
+            env=environment,
+        )
+    work["checkout_namespace"] = str(shared_lock)
     if subprocess.run(
         [git, "-C", str(cwd), "merge-base", "--is-ancestor", head, candidate],
         env=environment,
@@ -452,32 +507,58 @@ def _editable_update(
         if prepare
         else ""
     )
+    from apprc.distribution.runtime._native_product import (
+        inspect_editable_sibling,
+    )
+
+    authority = Path(work["authority"])
+    refresh = _editable_refresh(
+        record,
+        runtime,
+        authority,
+        work["revision"],
+        maintenance_group,
+        candidate,
+    )
+    sibling = inspect_editable_sibling(
+        authority.parent, record.identity.app_id, runtime
+    )
+    affected = record.command_name
+    if sibling is not None:
+        peer_authority = sibling.directory / "installation.json"
+        work["sibling_authority"] = str(peer_authority), sibling.revision
+        other_record = sibling.record
+        if other_record is not None:
+            operation = other_record.operation
+            intended = operation.intended if operation is not None else None
+            for other in (
+                other_record.active_runtime,
+                intended.runtime if intended is not None else None,
+            ):
+                if (
+                    isinstance(other, EditableCheckout)
+                    and other.environment.resolve() == prefix
+                    and (editable_checkout_root(other.project) or other.project)
+                    == checkout
+                ):
+                    if sibling.status != "ready" or sibling.revision is None:
+                        raise InstallationError(
+                            f"Finish the pending {other_record.command_name} registration before updating this checkout."
+                        )
+                    work["sibling"] = _editable_refresh(
+                        other_record,
+                        other,
+                        peer_authority,
+                        sibling.revision,
+                        maintenance_group,
+                        candidate,
+                    )
+                    affected += f" and {other_record.command_name}"
+                    break
     confirm(
         f"{change}{preparation} Synchronize the recorded environment at {prefix} "
-        "using the project's default dependency selection and refresh registration?"
+        f"using the project's default dependency selection and refresh registration for {affected}?"
     )
-    command_dir = recorded_command_directory(
-        record, Path(work["authority"]).parent
-    )
-    if command_dir is None:
-        raise InstallationError(
-            "The editable installation has no recorded command location."
-        )
-    command = str(
-        runtime_command(
-            Path(work["authority"]).parent, runtime, record.command_name
-        )
-    )
-    refresh = [
-        command,
-        maintenance_group,
-        "install",
-        "--editable",
-        "--yes",
-        "--skip-setup",
-        "--command-directory",
-        str(command_dir),
-    ]
     retry_env = (
         f"$env:UV_PROJECT_ENVIRONMENT = '{str(prefix).replace(chr(39), chr(39) * 2)}';"
         if os.name == "nt"
@@ -505,14 +586,8 @@ def _editable_update(
             str(prefix),
         ],
         sync_retry=f"{retry_env} {_retry_command(sync)}",
-        registration_retry=_retry_command(refresh),
-        command=[
-            *refresh,
-            "--apprc-update-generation",
-            str(record.generation_id),
-            "--apprc-update-revision",
-            work["revision"],
-        ],
+        registration_retry=refresh["retry"],
+        command=refresh["command"],
     )
 
 
@@ -720,6 +795,10 @@ def update_application(
             ):
                 return 0
         if os.name == "nt":
+            if "sibling" in work:
+                executables += tuple(
+                    Path(path) for path in work["sibling"]["executables"]
+                )
             _hand_off_windows(
                 stage,
                 work,

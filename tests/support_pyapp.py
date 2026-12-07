@@ -420,14 +420,10 @@ def _build_fixture_distribution(
 
 
 @pytest.fixture(scope="session")
-def native_product(
+def native_checkout(
     tmp_path_factory: pytest.TempPathFactory,
-) -> tuple[Path, Path, Path, Path, DistributionSpec, PreparedProject]:
-    """Build A and B native products from one current-SDK fixture.
-
-    :param tmp_path_factory: Pytest's session-owned isolated workspace factory.
-    :return: A's project, manager uv, Linux setup, checksums, spec and snapshot.
-    """
+) -> tuple[Path, Path, dict[str, str]]:
+    """Create the locked synthetic checkout and package its current SDK wheels."""
     require_opt_in()
     base = tmp_path_factory.mktemp("native-project")
     project_root = base / "fixture"
@@ -667,6 +663,17 @@ def native_product(
         environment=git_environment,
     )
 
+    return project_root, uv, git_environment
+
+
+@pytest.fixture(scope="session")
+def native_product(
+    native_checkout: tuple[Path, Path, dict[str, str]],
+) -> tuple[Path, Path, Path, Path, DistributionSpec, PreparedProject]:
+    """Build A and B native setups from the shared synthetic checkout."""
+    project_root, uv, git_environment = native_checkout
+    base = project_root.parent
+    environment = authoring_environment()
     spec = read_distribution_spec(project_root)
     project = build_project_snapshot(
         spec,
@@ -697,7 +704,7 @@ def native_product(
         ),
         encoding="utf-8",
     )
-    run([str(uv), "lock"], environment=build_environment, cwd=project_b)
+    run([str(uv), "lock"], environment=environment, cwd=project_b)
     run(["git", "init", "-q", str(project_b)], environment=git_environment)
     run(
         [

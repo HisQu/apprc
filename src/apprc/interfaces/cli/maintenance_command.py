@@ -63,6 +63,7 @@ def mount_maintenance_groups(
     installer_entrypoint: Callable[[Sequence[str]], int] | None = None,
     checkout_installation: bool = False,
     preview_options: bool = False,
+    editable_preview: bool = False,
     native_management: bool = False,
     resource_diagnostics: Mapping[
         Literal["appdata", "cache", "state"],
@@ -106,6 +107,7 @@ def mount_maintenance_groups(
         installer_entrypoint=installer_entrypoint,
         checkout_installation=checkout_installation,
         preview_options=preview_options,
+        editable_preview=editable_preview,
         native_management=native_management,
     )
 

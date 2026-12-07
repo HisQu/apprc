@@ -160,17 +160,17 @@ class CheckoutAuthoring:
             raise click.ClickException(str(exc)) from exc
 
 
-def discover_checkout_authoring(
+def discover_checkout_installation(
     command: str | None, app_id: str
-) -> CheckoutAuthoring | None:
+) -> tuple[CheckoutAuthoring | None, bool]:
     """Read only installed metadata and the editable project's declaration."""
     if command is None:
-        return None
+        return None, False
     try:
         entry, distribution, source = editable_entry_point(command)
         root = source.resolve(strict=True)
         if not resolve_editable_environment(root).samefile(sys.prefix):
-            return None
+            return None, False
         with (root / "pyproject.toml").open("rb") as stream:
             document = tomllib.load(stream)
         project = document["project"]
@@ -184,20 +184,20 @@ def discover_checkout_authoring(
             or settings.get("app-id", app_id) != app_id
             or settings.get("command-name", command) != command
         ):
-            return None
+            return None, False
         authoring = settings.get("authoring")
         preview = isinstance(settings.get("preview"), dict)
     except (KeyError, OSError, TypeError, ValueError, AttributeError):
-        return None
+        return None, False
 
     if not isinstance(authoring, dict) or set(authoring) != {"backend"}:
-        return None
+        return None, preview
     module = authoring["backend"]
     if not isinstance(module, str) or not all(
         component.isidentifier() for component in module.split(".")
     ):
-        return None
-    return CheckoutAuthoring(root, module, preview=preview)
+        return None, preview
+    return CheckoutAuthoring(root, module, preview=preview), preview
 
 
 def _targets(*, current: bool) -> tuple[NativeTarget, ...]:

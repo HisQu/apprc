@@ -772,6 +772,10 @@ and [authoring guide](How-To-User-Guides.md#prepare-a-release-package).
 Start with the asset or checkout available to you. Three routes run a
 native setup and produce a release installation. The Editable Source Checkout
 (eSC) route instead registers an existing project and environment.
+With a declared Preview, an [editable checkout can register both products](How-To-User-Guides.md#register-editable-preview).
+Their commands open different resource locations, and both use the same code
+and dependency environment. An update of that checkout refreshes both matching
+registrations.
 
 On Linux, earlier apps may have placed files directly in the native data
 parent. A first installation can only use the new child layout after resolving

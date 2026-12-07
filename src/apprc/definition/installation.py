@@ -458,8 +458,17 @@ class EditableCheckout:
     project: Path
     environment: Path
     hooks: InstallationHooks = InstallationHooks()
+    sibling_app_id: str | None = None
 
     def __post_init__(self) -> None:
+        if (
+            self.sibling_app_id is not None
+            and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", self.sibling_app_id)
+            is None
+        ):
+            raise InstallationError(
+                "Editable sibling app ID must be one safe filename segment."
+            )
         paths = (self.project, self.environment)
         if any(not path.is_absolute() for path in paths):
             raise InstallationError("Editable checkout paths must be absolute.")
@@ -653,6 +662,25 @@ class PublicationOutput:
 
 
 @dataclass(frozen=True, slots=True)
+class RepositorySibling:
+    """The observed sibling authority a repository removal must recheck."""
+
+    directory: Path
+    revision: str | None
+
+    def __post_init__(self) -> None:
+        if (
+            not self.directory.is_absolute()
+            or ".." in self.directory.parts
+            or (
+                self.revision is not None
+                and re.fullmatch(r"[0-9a-f]{64}", self.revision) is None
+            )
+        ):
+            raise InstallationError("Invalid repository sibling observation.")
+
+
+@dataclass(frozen=True, slots=True)
 class InstallationOperation:
     """Validated pending work, recorded before destructive mutation."""
 
@@ -671,6 +699,7 @@ class InstallationOperation:
     registration: OwnedOutput | None = None
     retention: frozenset[str] = frozenset()
     clean_start: CleanStartPlan | None = None
+    repository_sibling: RepositorySibling | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -847,6 +876,7 @@ class UninstallPlan:
     complete: bool = False
     forget_retained: bool = False
     retention: frozenset[str] = frozenset()
+    repository_sibling: RepositorySibling | None = None
 
 
 @dataclass(frozen=True, slots=True)

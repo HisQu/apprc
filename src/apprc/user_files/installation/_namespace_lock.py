@@ -32,6 +32,19 @@ def _identity(info: os.stat_result) -> tuple[int, int]:
     return info.st_dev, info.st_ino
 
 
+def checkout_namespace(repository: Path) -> Path:
+    """Keep the shared lock outside the physical checkout it protects."""
+    return repository.with_name(f".{repository.name}.apprc-checkout")
+
+
+def prepare_checkout_namespace(path: Path) -> None:
+    """Set up the user-owned lock namespace without touching the checkout."""
+    path.mkdir(mode=0o700, parents=True, exist_ok=True)
+    info = path.stat()
+    if os.name != "nt" and (info.st_uid != os.getuid() or info.st_mode & 0o077):
+        raise ValueError(f"Checkout lock directory is not private: {path}.")
+
+
 @contextmanager
 def namespace_lock(
     directory: Path,
@@ -72,6 +85,8 @@ def namespace_lock(
         if remaining <= 0:
             raise Timeout(str(path))
         try:
+            guard_path(directory)
+            guard_path(path.parent)
             prepare_directory(directory)
             prepare_directory(path.parent)
             directory_identity = _identity(directory.stat())

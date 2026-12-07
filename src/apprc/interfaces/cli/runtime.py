@@ -594,19 +594,19 @@ class CliRuntime(Generic[OptionsT, StateT]):
             raise ValueError("launcher_handlers requires launcher_spec.")
 
         from apprc.interfaces.cli._distribution_authoring import (
-            discover_checkout_authoring,
+            discover_checkout_installation,
         )
         from apprc.interfaces.cli._distribution_command import (
             build_authoring_group,
         )
 
         staging = typer.Typer()
-        authoring = (
-            discover_checkout_authoring(
+        authoring, editable_preview = (
+            discover_checkout_installation(
                 self.apprc.schema.command_name, self.apprc.schema.app_id
             )
             if self.native_binding is None
-            else None
+            else (None, False)
         )
         checkout_installer = (
             authoring
@@ -643,6 +643,7 @@ class CliRuntime(Generic[OptionsT, StateT]):
             installation_management=installation_management,
             installer_entrypoint=installer_entrypoint,
             checkout_installation=checkout_installer is not None,
+            editable_preview=installation_management and editable_preview,
             preview_options=checkout_installer is not None
             and checkout_installer.preview,
             native_management=self.native_binding is not None,

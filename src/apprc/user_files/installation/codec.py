@@ -18,6 +18,7 @@ from uuid import UUID
 from apprc.definition.installation import (
     CleanupInventory,
     InstallationError,
+    EditableCheckout,
     InstallationHooks,
     InstallationOperation,
     InstallationRecord,
@@ -111,6 +112,9 @@ def _decode(value: object, annotation: object, location: str) -> object:
                 fields["retention"] = []
             if annotation is InstallationOperation:
                 fields.setdefault("clean_start", None)
+                fields.setdefault("repository_sibling", None)
+            if annotation is EditableCheckout:
+                fields.setdefault("sibling_app_id", None)
             if set(fields) != set(hints):
                 raise InstallationError(
                     f"Missing or unknown fields at {location}."
@@ -143,6 +147,12 @@ def _encode(value: object) -> object:
                 or isinstance(value, InstallationOperation)
                 and field.name == "clean_start"
                 and value.clean_start is None
+                or isinstance(value, InstallationOperation)
+                and field.name == "repository_sibling"
+                and value.repository_sibling is None
+                or isinstance(value, EditableCheckout)
+                and field.name == "sibling_app_id"
+                and value.sibling_app_id is None
             )
         }
     if isinstance(value, (Path, UUID, Enum)):

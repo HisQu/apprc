@@ -236,3 +236,19 @@ def test_preview_must_use_a_separate_bootstrap_prefix(tmp_path: Path) -> None:
     )
     with pytest.raises(ValueError, match="distinct bootstrap"):
         read_distribution_spec(tmp_path)
+
+
+def test_native_clean_start_policy_must_match_committed_declaration(tmp_path):
+    from dataclasses import replace
+
+    from apprc import CleanStartPolicy
+
+    authored, committed = tmp_path / "authored", tmp_path / "committed"
+    _write_project(authored, settings="[tool.apprc.distribution.clean-start]\n")
+    _write_project(committed)
+    spec = read_distribution_spec(authored)
+    assert spec.clean_start == CleanStartPolicy()
+    with pytest.raises(ValueError, match="Committed clean-start policy"):
+        _validate_project_declaration(spec, committed)
+    with pytest.raises(ValueError, match="Committed clean-start policy"):
+        _validate_project_declaration(replace(spec, clean_start=None), authored)

@@ -19,6 +19,7 @@ from apprc.interfaces.cli._typer_utils import cli_confirm, click
 from typer.core import TyperCommand
 
 from apprc.definition.installation import (
+    CleanStartPlan,
     EditableCheckout,
     InstallationInspection,
     InstallationPlacement,
@@ -1000,8 +1001,13 @@ def _register_editable(
     project_root, prefix, distribution_spec = _validate_editable_checkout(
         context, command, guidance
     )
-    placement = _editable_placement(
-        context, distribution_spec, project_root, prefix, guidance
+    placement, clean_start = _editable_placement(
+        context,
+        distribution_spec,
+        project_root,
+        prefix,
+        guidance,
+        assume_yes=assume_yes,
     )
     from apprc.distribution.runtime.installation._commands import (
         recorded_command_directory,
@@ -1050,11 +1056,8 @@ def _register_editable(
                 uv=uv,
                 command_directory=command_directory,
                 assume_yes=assume_yes,
-                **(
-                    {"expected_update": expected_update}
-                    if expected_update is not None
-                    else {}
-                ),
+                clean_start=clean_start,
+                expected_update=expected_update,
             )
     except OSError as exc:
         exc.add_note(guidance)
@@ -1212,9 +1215,14 @@ def _editable_placement(
     project_root: Path,
     prefix: Path,
     guidance: str,
-) -> InstallationPlacement:
-    """Resolve placement under the exact pending operation, if present."""
+    *,
+    assume_yes: bool,
+) -> tuple[InstallationPlacement, CleanStartPlan | None]:
+    """Resolve first-install placement or the exact saved pending placement."""
     from apprc.definition.resolution import ResolveOptions
+    from apprc.distribution.runtime.installation._transaction import (
+        resolve_first_install_paths,
+    )
     from apprc.user_files.app_home.layouts import resolve_app_paths
 
     options = context.runtime_options
@@ -1242,19 +1250,31 @@ def _editable_placement(
             generation_id=record.generation_id,
             placement=operation.placement,
         )
-    paths = resolve_app_paths(
-        context.manager.spec,
-        ResolveOptions(
-            env_files=options.env_files,
-            env_file_overrides_os_environ=options.env_file_overrides_os_environ,
-            load_dotenv_layers=options.load_dotenv_layers,
-            workspace=options.workspace,
-            layout=options.layout,
-        ),
-        context.environment,
-        operation_context=operation_context,
+    resolution = ResolveOptions(
+        env_files=options.env_files,
+        env_file_overrides_os_environ=options.env_file_overrides_os_environ,
+        load_dotenv_layers=options.load_dotenv_layers,
+        workspace=options.workspace,
+        layout=options.layout,
     )
-    return InstallationPlacement.from_paths(paths, context.manager.spec.paths)
+    clean_start = None
+    if operation_context is None:
+        paths, clean_start = resolve_first_install_paths(
+            context.manager,
+            resolution,
+            policy=distribution_spec.clean_start,
+            assume_yes=assume_yes,
+        )
+    else:
+        paths = resolve_app_paths(
+            context.manager.spec,
+            resolution,
+            context.environment,
+            operation_context=operation_context,
+        )
+    return InstallationPlacement.from_paths(
+        paths, context.manager.spec.paths
+    ), clean_start
 
 
 def _editable_command_destination(

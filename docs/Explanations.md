@@ -773,6 +773,12 @@ Start with the asset or checkout available to you. Three routes run a
 native setup and produce a release installation. The Editable Source Checkout
 (eSC) route instead registers an existing project and environment.
 
+On Linux, earlier apps may have placed files directly in the native data
+parent. A first installation can only use the new child layout after resolving
+those entries. For an opted-in app, a [clean start](How-To-User-Guides.md#start-fresh-when-legacy-linux-data-blocks-setup)
+backs up the reviewed legacy entries and initializes fresh resources. The app
+owns any procedure that imports legacy data into those resources.
+
 ```mermaid
 flowchart TD
     accTitle: Four installation routes, two installation modes, and two Directory layouts

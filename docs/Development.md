@@ -570,6 +570,29 @@ use locked non-editable sync with no default groups and only selected extras.
 Editable registration uses the developer's existing `.venv` without syncing or
 copying it.
 
+### Clean-start installer policy
+
+Opt in to recovery for a blocked first native Linux installation by declaring
+an empty `[tool.apprc.distribution.clean-start]` table. Setup and editable
+registration show the legacy entries and private sibling backup before asking
+for consent. `app doctor` reports the same blocking entries without taking
+any action.
+
+For a generated file whose exact bytes the app can identify, set
+`disposable-files` in that table to a mapping from its filename in the legacy
+parent to its lowercase SHA-256 digest. Use this only for files the app can
+recreate. A separate confirmation authorizes deletion of the matching staged
+files after activation. All other entries, including directories, stay in the
+backup. AppRC owns path validation, locking, backup, and cleanup.
+
+Persist the approved inventory in the pending installation before moving any
+entries. Resume only that operation and inventory. Restore AppRC-owned state
+before restoring authority on failure. If changed entries prevent resumption
+and the earlier attempt may already have initialized resources, retain the
+pending record and backup for recovery. A committed installation stays ready if
+backup cleanup fails. App callbacks own their database changes and external
+side effects.
+
 ## Native setup toolchain
 
 Install the toolchain on the host that builds the setup. A Source Build needs

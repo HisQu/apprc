@@ -8,7 +8,11 @@ from collections.abc import Collection, Mapping
 
 from apprc.definition.app_config.spec import AppConfigSpec
 from apprc.definition.paths import AppPaths, Layout
-from apprc.definition.installation import InstallationError, OperationContext
+from apprc.definition.installation import (
+    CleanStartPlan,
+    InstallationError,
+    OperationContext,
+)
 from apprc.user_files.installation.discovery import (
     inspect_installation,
     installation_directory,
@@ -30,6 +34,7 @@ def resolve_app_paths(
     excluded_env_prefixes: Collection[str] = (),
     operation_context: OperationContext | None = None,
     allow_unready: bool = False,
+    clean_start: CleanStartPlan | None = None,
 ) -> AppPaths:
     """Capture enabled paths from one atomic layout selection.
 
@@ -43,6 +48,7 @@ def resolve_app_paths(
     :param excluded_env_keys: Dependency-owned control and setting keys to skip.
     :param excluded_env_prefixes: Dependency-owned key prefixes to skip.
     :param operation_context: Explicit pending namespace and captured placement.
+    :param clean_start: Exact reviewed inventory for first-install planning only.
     :param allow_unready: Skip unreadable explicit files for diagnostic inspection.
     :return: Absolute paths for enabled components only.
     """
@@ -198,7 +204,15 @@ def resolve_app_paths(
                 check_native_appdata_container,
             )
 
-            check_native_appdata_container(data_base, app_id=spec.app_id)
+            if clean_start is None:
+                check_native_appdata_container(data_base, app_id=spec.app_id)
+            elif (
+                clean_start.container != data_base
+                or inspection.status != "missing"
+            ):
+                raise InstallationError(
+                    "Clean start requires the reviewed first-install location."
+                )
         config_dir = config_base if enabled.config else None
         appdata_dir = data_base / "appdata" if enabled.appdata else None
         cache_dir = cache_base if enabled.cache else None

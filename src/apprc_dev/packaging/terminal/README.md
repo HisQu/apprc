@@ -528,6 +528,9 @@ Setup can create a desktop shortcut; editable registration also accepts
 before using the command. The [launch guide](https://github.com/HisQu/apprc/blob/main/docs/How-To-User-Guides.md#run-the-installed-application)
 covers command publication, shortcuts, and Windows application registration.
 
+If older files block a first native Linux install, an opted-in app can offer a
+[clean start with a backup](https://github.com/HisQu/apprc/blob/main/docs/How-To-User-Guides.md#start-fresh-when-legacy-linux-data-blocks-setup).
+
 <br>
 
 ## Maintain the application

@@ -739,6 +739,18 @@ plans a new managed-runtime repair and rejects pending operations; callers that
 previously used it to resume must call `plan_resume()` instead. Planning resume
 does not advance checkpoints or select a new source.
 
+`plan_install(..., clean_start=plan)` accepts a reviewed `CleanStartPlan` for an
+initial native Linux installation with a legacy appdata conflict. Pending
+authority stores the exact validated entries and backup destination. `plan_resume()`
+retains both. Ordinary path resolution reports `NativeAppdataConflict`, which
+contains the container and the exact blocking paths.
+
+The optional `[tool.apprc.distribution.clean-start]` table enables the offer to
+back up those entries. `disposable-files` maps exact top-level filenames to
+lowercase SHA-256 digests. Cleanup requires separate confirmation and applies
+only to matching regular files with no additional hard links. See the
+[clean-start installer policy](Development.md#clean-start-installer-policy).
+
 Schema `3` is strict: wrong types, duplicate/unknown fields, malformed identities
 or digests and invalid paths are rejected. Schema-2 managed installations must
 be retired with their matching old tools before reinstallation; no converter or

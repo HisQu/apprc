@@ -10,6 +10,7 @@ from typing import cast
 from zipfile import ZipFile
 
 from apprc.definition.installation import (
+    CleanStartPolicy,
     InstallationHooks,
     InstallationIdentity,
     ProjectSnapshot,
@@ -130,6 +131,7 @@ class DistributionSpec:
     hooks: InstallationHooks = InstallationHooks()
     launch_enabled: bool = False
     config_group_name: str = "config"
+    clean_start: CleanStartPolicy | None = None
 
     def __post_init__(self) -> None:
         """Reject ambiguous commands and invalid portable declaration values."""
@@ -214,6 +216,7 @@ class NativeBinding:
     launch_enabled: bool = False
     config_group_name: str = "config"
     release_source: GitHubReleaseSource | None = None
+    clean_start: CleanStartPolicy | None = None
 
     def __post_init__(self) -> None:
         """Reject inconsistent product identity and author-specific locations."""
@@ -248,9 +251,11 @@ class NativeBinding:
 
 def encode_native_binding(binding: NativeBinding) -> bytes:
     """Encode a binding using the SDK's deterministic dataclass codec."""
+    value = cast(dict[str, object], _encode(binding))
+    if binding.clean_start is None:
+        value.pop("clean_start")
     return (
-        json.dumps(_encode(binding), sort_keys=True, separators=(",", ":"))
-        + "\n"
+        json.dumps(value, sort_keys=True, separators=(",", ":")) + "\n"
     ).encode()
 
 
@@ -260,6 +265,7 @@ def decode_native_binding(data: bytes) -> NativeBinding:
     if isinstance(binding, dict):
         binding.setdefault("config_group_name", "config")
         binding.setdefault("release_source", None)
+        binding.setdefault("clean_start", None)
         capabilities = binding.get("capabilities")
         if isinstance(capabilities, dict):
             capabilities.setdefault("update_alias", True)

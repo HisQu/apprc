@@ -20,6 +20,7 @@ from apprc.definition.installation import (
     InstallationDiagnostic,
     InstallationIdentity,
     InstallationRecord,
+    NativeAppdataConflict,
     RuntimeSlot,
 )
 from apprc.definition.paths import ResourceKind
@@ -338,24 +339,27 @@ def build_application_doctor_payload(
         )
     )
     if diagnostic is not None and diagnostic.path_error is not None:
+        message = str(diagnostic.path_error)
+        legacy = isinstance(diagnostic.path_error, NativeAppdataConflict)
         checks.append(
             DiagnosticCheck(
-                "path_resolution",
+                "legacy_appdata" if legacy else "path_resolution",
                 ConfigDoctorStatus.ERROR.value,
-                diagnostic.path_error,
+                message,
             )
         )
-        if not any(
-            item.message == diagnostic.path_error
-            for item in inspection.diagnostics
-        ):
+        if not any(item.message == message for item in inspection.diagnostics):
+            if legacy:
+                recovery = "Review the reported entries. For an opted-in app, rerun setup interactively to review a backup and start fresh."
+            elif unusable:
+                recovery = "Resolve the installation issue above before retrying path resolution."
+            else:
+                recovery = "Review the reported path and its ownership."
             additional_diagnostics.append(
                 InstallationDiagnostic(
-                    "path-resolution",
-                    diagnostic.path_error,
-                    "Resolve the installation issue above before retrying path resolution."
-                    if unusable
-                    else "Review the reported path and its ownership.",
+                    "legacy-appdata" if legacy else "path-resolution",
+                    message,
+                    recovery,
                 )
             )
 

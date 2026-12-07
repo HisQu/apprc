@@ -139,7 +139,7 @@ def mount_maintenance_groups(
         except RuntimeError:
             diagnostic = installation_context(ctx)
             if diagnostic is not None and diagnostic.path_error is not None:
-                raise typer.BadParameter(diagnostic.path_error)
+                raise typer.BadParameter(str(diagnostic.path_error))
             raise
         if category is not None and category not in _CATEGORIES:
             raise typer.BadParameter(f"Unknown path category: {category}")

@@ -5,22 +5,28 @@ from __future__ import annotations
 
 import contextvars
 import logging
+import sys
 from pathlib import Path
 from contextlib import contextmanager
 from typing import TYPE_CHECKING, Iterator
 from uuid import UUID
 
 from apprc.definition.installation import (
+    CleanStartPlan,
+    CleanStartPolicy,
     EditableCheckout,
     InstallationDiagnostic,
     InstallationError,
     InstallationInspection,
     InstallationRecord,
+    NativeAppdataConflict,
     InstallPlan,
     OperationStep,
     OwnedOutput,
     RuntimeSlot,
 )
+from apprc.definition.paths import AppPaths
+from apprc.definition.resolution import ResolveOptions
 from apprc.distribution.runtime import _command_publication
 from apprc.distribution.runtime._install_progress import report, warn
 from apprc.distribution.runtime._leases import (
@@ -56,6 +62,104 @@ def installation_maintenance_group(name: str) -> Iterator[None]:
         yield
     finally:
         _MAINTENANCE_GROUP.reset(token)
+
+
+def resolve_first_install_paths(
+    manager: InstallationManager,
+    options: ResolveOptions,
+    *,
+    policy: CleanStartPolicy | None,
+    assume_yes: bool,
+) -> tuple[AppPaths, CleanStartPlan | None]:
+    """Resolve installation paths and review a legacy backup only on opt-in."""
+    from apprc.user_files.app_home.layouts import resolve_app_paths
+
+    try:
+        return resolve_app_paths(
+            manager.spec, options, manager.environment
+        ), None
+    except NativeAppdataConflict as conflict:
+        if (
+            policy is None
+            or sys.platform != "linux"
+            or manager.inspect().status != "missing"
+        ):
+            raise
+        if assume_yes or not sys.stdin.isatty():
+            raise InstallationError(
+                f"{conflict} Retry the install interactively to review a backup."
+            ) from conflict
+        from apprc.interfaces._terminal_console import cli_line
+        from apprc.interfaces.cli._typer_utils import cli_confirm
+        from apprc.user_files.installation.conflicts import (
+            inspect_clean_start,
+            retain_all_entries,
+        )
+
+        plan = inspect_clean_start(conflict, policy)
+        cli_line(
+            None, "Legacy appdata blocks installation", path=conflict.container
+        )
+        for entry in plan.entries:
+            cli_line(None, "Move", path=plan.container / entry.name)
+        cli_line(None, "Backup destination", path=plan.backup)
+        if not cli_confirm(
+            "Back up these entries and start a fresh installation?"
+        ):
+            raise InstallationError(
+                "Clean start declined. The legacy entries were kept."
+            ) from conflict
+        disposable = tuple(
+            entry for entry in plan.entries if entry.discard_sha256 is not None
+        )
+        if disposable:
+            for entry in disposable:
+                cli_line(
+                    None,
+                    "Disposable generated file",
+                    path=plan.container / entry.name,
+                )
+            if not cli_confirm(
+                "Permanently delete these generated files after installation succeeds?"
+            ):
+                plan = retain_all_entries(plan)
+        return resolve_app_paths(
+            manager.spec, options, manager.environment, clean_start=plan
+        ), plan
+
+
+def stage_installation_backup(
+    manager: InstallationManager, plan: InstallPlan
+) -> None:
+    """Move legacy entries only after the accepted pending record is saved."""
+    if plan.clean_start is None:
+        return
+    from apprc.user_files.installation.conflicts import stage_clean_start
+
+    report("detail", "Legacy appdata backup", path=plan.clean_start.backup)
+    stage_clean_start(plan.clean_start, app_id=manager.spec.app_id)
+
+
+def _finish_installation_backup(clean_start: CleanStartPlan | None) -> None:
+    if clean_start is None:
+        return
+    from apprc.user_files.installation.conflicts import (
+        discard_clean_start_files,
+    )
+
+    try:
+        discard_clean_start_files(clean_start)
+    except (OSError, ValueError) as error:
+        warn(
+            LOG,
+            "Installation succeeded; backup cleanup remains pending",
+            error,
+            path=clean_start.backup,
+        )
+    if clean_start.backup.is_dir():
+        report(
+            "result", "Legacy appdata backup", "RETAINED", clean_start.backup
+        )
 
 
 def require_update_record(
@@ -114,6 +218,7 @@ def commit_activation(
     outputs: list[OwnedOutput],
     command: Path,
     version: str,
+    clean_start: CleanStartPlan | None = None,
 ) -> InstallationInspection:
     """Commit the candidate, then publish optional registration metadata."""
     result = manager.commit_install(
@@ -122,6 +227,7 @@ def commit_activation(
         observed=observed,
         owned_outputs=tuple(outputs),
     )
+    _finish_installation_backup(clean_start)
     report(
         "result",
         "Installation record",
@@ -247,6 +353,16 @@ def recover_installation_failure(
                 "Installation succeeded despite activation read-back error",
                 error,
             )
+            if (
+                plan.clean_start is not None
+                and plan.clean_start.backup.is_dir()
+            ):
+                report(
+                    "result",
+                    "Legacy appdata backup",
+                    "RETAINED",
+                    plan.clean_start.backup,
+                )
             return _finish_committed_installation(manager, latest)
         if (
             (prior.record is None or prior.record.operation is None)
@@ -265,12 +381,32 @@ def recover_installation_failure(
             raise InstallationError(
                 "Installation authority changed; rollback was not authorized."
             )
+        from apprc.user_files.installation.conflicts import (
+            CleanStartInventoryChanged,
+            restore_clean_start,
+        )
+
         operation = record.operation
+        fresh_review = plan.clean_start is not None and isinstance(
+            error, CleanStartInventoryChanged
+        )
+        previous_operation = (
+            prior.record.operation if prior.record is not None else None
+        )
+        if (
+            fresh_review
+            and previous_operation is not None
+            and OperationStep.RUNTIME_VALIDATED in previous_operation.steps
+        ):
+            raise InstallationError(
+                "The prior attempt may have initialized resources. Preserve the pending installation and restore the reviewed legacy inventory before retrying."
+            )
+        previous = None if fresh_review else prior.record
         _command_publication.restore_commands(manager, operation.publication)
         rollback_resources(manager, plan, latest, resources)
         runtime = plan.target.runtime
         if isinstance(runtime, RuntimeSlot):
-            if candidate_existed:
+            if candidate_existed and not fresh_review:
                 raise InstallationError(
                     "The resumed runtime candidate retains preparation effects; resume or repair this exact attempt."
                 )
@@ -280,8 +416,10 @@ def recover_installation_failure(
                 raise InstallationError(
                     "New runtime candidate is busy; retry recovery after its processes exit."
                 )
+        if plan.clean_start is not None:
+            restore_clean_start(plan.clean_start)
         previous_operation = (
-            prior.record.operation if prior.record is not None else None
+            previous.operation if previous is not None else None
         )
         _command_publication.discard_rollback_images(
             manager.directory,
@@ -293,7 +431,7 @@ def recover_installation_failure(
         manager.rollback_installation(
             operation_id=plan.operation_id,
             expected_revision=latest.revision,
-            previous=prior.record,
+            previous=previous,
         )
         error.add_note("AppRC installation changes were rolled back.")
         return None

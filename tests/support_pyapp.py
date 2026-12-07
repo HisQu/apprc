@@ -477,6 +477,7 @@ def native_product(
         "import-package = 'fixture_app'\ncommand-name = 'fixture-app'\n"
         "apprc-reference = 'fixture_config:APP_RC'\n"
         "runtime-python = '3.14'\nconfig = true\nappdata = true\n"
+        "[tool.apprc.distribution.clean-start]\n"
         "[tool.apprc.distribution.hooks]\n"
         "initialize = 'fixture_app:initialize'\n"
         "inventory = 'fixture_app:inventory'\n"

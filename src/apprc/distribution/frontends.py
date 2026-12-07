@@ -238,6 +238,7 @@ def _sdk_archive(
         spec.launch_enabled,
         config_group_name=spec.config_group_name,
         release_source=release_source,
+        clean_start=spec.clean_start,
     )
     project_bytes = project.archive.read_bytes()
     if hashlib.sha256(project_bytes).hexdigest() != project.source.digest:

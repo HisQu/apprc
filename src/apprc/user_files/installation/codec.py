@@ -109,6 +109,8 @@ def _decode(value: object, annotation: object, location: str) -> object:
                 and "retention" not in fields
             ):
                 fields["retention"] = []
+            if annotation is InstallationOperation:
+                fields.setdefault("clean_start", None)
             if set(fields) != set(hints):
                 raise InstallationError(
                     f"Missing or unknown fields at {location}."
@@ -138,6 +140,9 @@ def _encode(value: object) -> object:
                 or isinstance(value, (InstallationHooks, InstallationOperation))
                 and field.name == "retention"
                 and not value.retention
+                or isinstance(value, InstallationOperation)
+                and field.name == "clean_start"
+                and value.clean_start is None
             )
         }
     if isinstance(value, (Path, UUID, Enum)):

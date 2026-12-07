@@ -6,6 +6,7 @@ from pathlib import Path
 
 from apprc.definition.installation import (
     InstallationError,
+    NativeAppdataConflict,
     InstallationSnapshot,
     OperationContext,
 )
@@ -69,28 +70,25 @@ def check_native_appdata_container(container: Path, *, app_id: str) -> None:
     marker = container / ".apprc-owner.json"
     if marker.exists() or marker.is_symlink():
         inspect_ownership(container, app_id, "appdata")
-        raise InstallationError(
-            "Legacy native appdata requires explicit installation migrate; no empty store was selected."
-        )
     child = container / "appdata"
     lock = managed_lock_path(child)
     assert_no_links(lock)
     if lock.exists() and not lock.is_file():
         raise InstallationError("Native appdata lock is not a regular file.")
-    unknown = [
-        entry
-        for entry in container.iterdir()
-        if entry.name not in {"installation", "appdata", lock.name}
-    ]
-    if unknown:
-        raise InstallationError(
-            "Nonempty native appdata container requires project-owned migration or adoption."
-        )
     if (
         child.exists()
         and inspect_ownership(child, app_id, "appdata") != "owned"
         and any(child.iterdir())
     ):
         raise InstallationError(
-            "Native appdata child is nonempty and unowned; inspect or adopt explicitly."
+            f"Native appdata child {child} is nonempty and unowned; inspect or adopt explicitly."
         )
+    entries = tuple(
+        sorted(
+            entry
+            for entry in container.iterdir()
+            if entry.name not in {"installation", "appdata", lock.name}
+        )
+    )
+    if entries:
+        raise NativeAppdataConflict(container, entries)

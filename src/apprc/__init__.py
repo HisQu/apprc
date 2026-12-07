@@ -5,6 +5,10 @@
 from apprc.definition.app_config.user_dotenv import UserDotenv
 from apprc.definition.app_config.workspaces import Workspaces
 from apprc.definition.installation import (
+    CleanStartPlan,
+    CleanStartPolicy,
+    DisposableInstallFile,
+    NativeAppdataConflict,
     CleanupInventory,
     EditableCheckout,
     InitializationReport,

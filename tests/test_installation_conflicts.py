@@ -7,7 +7,11 @@ import sys
 import pytest
 
 import apprc as rc
-from apprc.definition.installation import CleanStartPlan, InstallPlan
+from apprc.definition.installation import (
+    CleanStartPlan,
+    InstallPlan,
+    OperationContext,
+)
 from apprc.distribution.runtime.installation._resources import (
     capture_resource_snapshot,
 )
@@ -20,6 +24,7 @@ from apprc.distribution.runtime.installation._transaction import (
 )
 from apprc.services.installation import InstallationManager
 from apprc.user_files.app_home.layouts import resolve_app_paths
+from apprc.user_files.app_home.ownership import ensure_owned_path
 from apprc.user_files.installation.conflicts import (
     CleanStartInventoryChanged,
     inspect_clean_start,
@@ -284,3 +289,67 @@ def test_changed_inventory_after_interruption_reopens_review(legacy):
 def test_configuration_cannot_be_declared_disposable(name):
     with pytest.raises(rc.InstallationError, match="Invalid disposable"):
         rc.DisposableInstallFile(name, "a" * 64)
+
+
+def test_stale_resume_keeps_authority_after_resource_initialization(legacy):
+    clean_start = inspect_legacy(legacy)
+    plan = _plan(legacy, clean_start)
+    pending = legacy.begin_operation(plan)
+    assert pending.revision is not None
+    stage_clean_start(clean_start, app_id=legacy.spec.app_id)
+    revision = checkpoint(
+        legacy,
+        plan.operation_id,
+        pending.revision,
+        rc.OperationStep.RUNTIME_PREPARED,
+    )
+    checkpoint(
+        legacy,
+        plan.operation_id,
+        revision,
+        rc.OperationStep.RUNTIME_VALIDATED,
+        plan.target.runtime,
+    )
+    context = OperationContext(
+        legacy.directory,
+        plan.operation_id,
+        plan.generation_id,
+        plan.target.placement,
+    )
+    paths = resolve_app_paths(
+        legacy.spec,
+        rc.ResolveOptions(),
+        legacy.environment,
+        operation_context=context,
+    )
+    appdata = ensure_owned_path(legacy.spec, paths, "appdata", context=context)
+    generated = appdata / "partial.sqlite"
+    generated.write_bytes(b"data written before the process was interrupted")
+    (clean_start.container / "unexpected.txt").write_text("new legacy data")
+    prior = legacy.inspect()
+    resumed = legacy.plan_resume()
+    with pytest.raises(CleanStartInventoryChanged) as stale:
+        stage_clean_start(clean_start, app_id=legacy.spec.app_id)
+    with pytest.raises(
+        rc.InstallationError,
+        match="prior attempt may have initialized resources",
+    ):
+        recover_installation_failure(
+            legacy,
+            resumed,
+            prior,
+            stale.value,
+            resources=capture_resource_snapshot(resumed.target.placement),
+            activation_started=False,
+        )
+    result = legacy.inspect()
+    assert result.status == "incomplete"
+    assert result.record is not None and result.record.operation is not None
+    assert result.record.operation.clean_start == clean_start
+    assert (
+        generated.read_bytes()
+        == b"data written before the process was interrupted"
+    )
+    assert (
+        clean_start.backup / "apprc.toml"
+    ).read_bytes() == b"synthetic configuration"

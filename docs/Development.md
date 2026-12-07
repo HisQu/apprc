@@ -587,7 +587,9 @@ backup. AppRC owns path validation, locking, backup, and cleanup.
 
 Persist the approved inventory in the pending installation before moving any
 entries. Resume only that operation and inventory. Restore AppRC-owned state
-before restoring authority on failure. A committed installation stays ready if
+before restoring authority on failure. If changed entries prevent resumption
+and the earlier attempt may already have initialized resources, retain the
+pending record and backup for recovery. A committed installation stays ready if
 backup cleanup fails. App callbacks own their database changes and external
 side effects.
 

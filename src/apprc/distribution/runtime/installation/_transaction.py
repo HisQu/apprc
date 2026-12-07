@@ -390,6 +390,17 @@ def recover_installation_failure(
         fresh_review = plan.clean_start is not None and isinstance(
             error, CleanStartInventoryChanged
         )
+        previous_operation = (
+            prior.record.operation if prior.record is not None else None
+        )
+        if (
+            fresh_review
+            and previous_operation is not None
+            and OperationStep.RUNTIME_VALIDATED in previous_operation.steps
+        ):
+            raise InstallationError(
+                "The prior attempt may have initialized resources. Preserve the pending installation and restore the reviewed legacy inventory before retrying."
+            )
         previous = None if fresh_review else prior.record
         _command_publication.restore_commands(manager, operation.publication)
         rollback_resources(manager, plan, latest, resources)

@@ -10,6 +10,8 @@ from typing import TYPE_CHECKING
 
 from apprc.definition.installation import (
     InstallationIdentity,
+    CleanStartPolicy,
+    DisposableInstallFile,
     InstallationHooks,
 )
 from apprc.distribution.models import (
@@ -245,6 +247,7 @@ def read_project_metadata(project_root: Path) -> ProjectMetadata:
         "hooks",
         "authoring",
         "preview",
+        "clean-start",
         "config",
         "appdata",
         "cache",
@@ -260,6 +263,7 @@ def read_project_metadata(project_root: Path) -> ProjectMetadata:
         "hooks",
         "authoring",
         "preview",
+        "clean-start",
         "launch-enabled",
         "config",
         "appdata",
@@ -355,6 +359,29 @@ def read_project_metadata(project_root: Path) -> ProjectMetadata:
     )
 
 
+def _clean_start_policy(value: object) -> CleanStartPolicy | None:
+    if value is None:
+        return None
+    if not isinstance(value, dict) or set(value) - {"disposable-files"}:
+        raise ValueError(
+            "clean-start must be a table with optional disposable-files."
+        )
+    files = value.get("disposable-files", {})
+    if not isinstance(files, dict) or any(
+        not isinstance(name, str) or not isinstance(digest, str)
+        for name, digest in files.items()
+    ):
+        raise ValueError(
+            "disposable-files must map exact file names to SHA-256 digests."
+        )
+    return CleanStartPolicy(
+        tuple(
+            DisposableInstallFile(name, digest)
+            for name, digest in files.items()
+        )
+    )
+
+
 def read_distribution_spec(project_root: Path) -> DistributionSpec:
     """Read product capabilities and runtime hook references from the project."""
     metadata = read_project_metadata(project_root)
@@ -413,6 +440,7 @@ def read_distribution_spec(project_root: Path) -> DistributionSpec:
         hooks,
         settings.get("launch-enabled", False),
         config_group_name=settings.get("config-group-name", "config"),
+        clean_start=_clean_start_policy(settings.get("clean-start")),
     )
 
 

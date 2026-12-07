@@ -17,7 +17,10 @@ import typer
 
 # == Internal ================================
 from apprc.definition.app_config.spec import AppConfigSpec
-from apprc.definition.installation import InstallationInspection
+from apprc.definition.installation import (
+    InstallationInspection,
+    NativeAppdataConflict,
+)
 from apprc.definition.paths import AppPaths
 from apprc.definition.resolution import (
     CliRuntimeOptions,
@@ -67,7 +70,7 @@ class InstallationCommandContext:
     inspection: InstallationInspection
     manager: InstallationManager
     runtime_setup_skipped: bool = True
-    path_error: str | None = None
+    path_error: str | NativeAppdataConflict | None = None
     native_binding: NativeBinding | None = None
     _native_manager_executable: Path | None = None
 
@@ -109,7 +112,7 @@ def prepare_installation_command_context(
     apprc: AppRC,
     options: CliRuntimeOptionsProtocol,
     *,
-    path_error: str | None = None,
+    path_error: str | NativeAppdataConflict | None = None,
 ) -> InstallationCommandContext:
     """Capture host installation authority without resolving business paths.
 

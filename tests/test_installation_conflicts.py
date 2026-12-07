@@ -1,0 +1,212 @@
+"""Clean-start inventory consent, replay, and activation recovery."""
+
+import hashlib
+from pathlib import Path
+import sys
+
+import pytest
+
+import apprc as rc
+from apprc.definition.installation import CleanStartPlan, InstallPlan
+from apprc.distribution.runtime.installation._resources import (
+    capture_resource_snapshot,
+)
+from apprc.distribution.runtime.installation._transaction import (
+    recover_installation_failure,
+    resolve_first_install_paths,
+)
+from apprc.services.installation import InstallationManager
+from apprc.user_files.app_home.layouts import resolve_app_paths
+from apprc.user_files.installation.conflicts import (
+    discard_clean_start_files,
+    inspect_clean_start,
+    stage_clean_start,
+)
+from apprc.user_files.installation.validation import (
+    check_native_appdata_container,
+)
+
+pytestmark = pytest.mark.skipif(
+    sys.platform != "linux", reason="Linux native layout"
+)
+
+
+@pytest.fixture
+def legacy(tmp_path: Path) -> InstallationManager:
+    app = rc.AppRC(app_id="fixture", paths=rc.Paths(appdata=True))
+    manager = app.installation(environment={"HOME": str(tmp_path)})
+    root = manager.directory.parent
+    (root / "storage").mkdir(parents=True)
+    (root / "storage" / "results.sqlite").write_bytes(b"synthetic data")
+    (root / "apprc.toml").write_bytes(b"synthetic configuration")
+    (root / "apprc.user.env").write_bytes(b"synthetic settings")
+    return manager
+
+
+def inspect_legacy(
+    manager: InstallationManager,
+    policy: rc.CleanStartPolicy = rc.CleanStartPolicy(),
+) -> CleanStartPlan:
+    with pytest.raises(rc.NativeAppdataConflict) as blocked:
+        check_native_appdata_container(
+            manager.directory.parent, app_id=manager.spec.app_id
+        )
+    return inspect_clean_start(blocked.value, policy)
+
+
+def _plan(
+    manager: InstallationManager, clean_start: CleanStartPlan
+) -> InstallPlan:
+    paths = resolve_app_paths(
+        manager.spec,
+        rc.ResolveOptions(),
+        manager.environment,
+        clean_start=clean_start,
+    )
+    return manager.plan_install(
+        rc.InstallationIdentity(
+            "fixture", "fixture", "fixture", None, ("fixture",)
+        ),
+        rc.EditableCheckout(
+            clean_start.container.parent / "project",
+            clean_start.container.parent / "project" / ".venv",
+        ),
+        rc.InstallationPlacement.from_paths(paths, manager.spec.paths),
+        clean_start=clean_start,
+    )
+
+
+@pytest.mark.parametrize("mode", ["decline", "unattended", "yes"])
+def test_clean_start_requires_separate_interactive_consent(
+    legacy, monkeypatch, capsys, mode
+):
+    from apprc.interfaces.cli import _typer_utils
+
+    answers = []
+
+    def decline(prompt, **kwargs):
+        answers.append(prompt)
+        assert "Backup destination" in capsys.readouterr().out
+        return False
+
+    monkeypatch.setattr(_typer_utils, "cli_confirm", decline)
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: mode != "unattended")
+    with pytest.raises(rc.InstallationError, match="declined|interactively"):
+        resolve_first_install_paths(
+            legacy,
+            rc.ResolveOptions(),
+            policy=rc.CleanStartPolicy(),
+            assume_yes=mode == "yes",
+        )
+    assert len(answers) == (1 if mode == "decline" else 0)
+    assert (
+        legacy.directory.parent / "storage" / "results.sqlite"
+    ).read_bytes() == b"synthetic data"
+    assert not legacy.directory.exists()
+
+
+def test_changed_nested_inventory_requires_new_consent(legacy):
+    plan = _plan(legacy, inspect_legacy(legacy))
+    (legacy.directory.parent / "storage" / "results.sqlite").write_bytes(
+        b"edited synthetic data"
+    )
+    with pytest.raises(rc.InstallationError, match="entry changed"):
+        legacy.begin_operation(plan)
+    assert legacy.inspect().status == "missing"
+    assert plan.clean_start is not None and not plan.clean_start.backup.exists()
+
+
+def test_nested_link_blocks_the_backup(legacy, tmp_path):
+    outside = tmp_path / "outside"
+    outside.write_bytes(b"outside the inventory")
+    (legacy.directory.parent / "storage" / "outside").symlink_to(outside)
+    with pytest.raises(rc.InstallationError, match="Unsafe clean-start entry"):
+        inspect_legacy(legacy)
+    assert outside.read_bytes() == b"outside the inventory"
+
+
+def test_interrupted_move_resumes_exact_backup_before_activation(legacy):
+    clean_start = inspect_legacy(legacy)
+    plan = _plan(legacy, clean_start)
+    legacy.begin_operation(plan)
+    clean_start.backup.mkdir(mode=0o700)
+    (clean_start.container / "apprc.toml").rename(
+        clean_start.backup / "apprc.toml"
+    )
+    resumed = legacy.plan_resume()
+    assert resumed.clean_start == clean_start
+    stage_clean_start(clean_start, app_id=legacy.spec.app_id)
+    stage_clean_start(clean_start, app_id=legacy.spec.app_id)
+    assert {item.name for item in clean_start.backup.iterdir()} == {
+        "apprc.toml",
+        "apprc.user.env",
+        "storage",
+    }
+    assert not (clean_start.container / "appdata").exists()
+
+
+def test_activation_failure_restores_legacy_backup_before_authority(legacy):
+    clean_start = inspect_legacy(legacy)
+    plan = _plan(legacy, clean_start)
+    prior = legacy.inspect()
+    resources = capture_resource_snapshot(plan.target.placement)
+    legacy.begin_operation(plan)
+    stage_clean_start(clean_start, app_id=legacy.spec.app_id)
+    failure = OSError("controlled activation error")
+    assert (
+        recover_installation_failure(
+            legacy,
+            plan,
+            prior,
+            failure,
+            resources=resources,
+            activation_started=True,
+        )
+        is None
+    )
+    assert legacy.inspect().status == "missing"
+    assert not clean_start.backup.exists()
+    assert (
+        clean_start.container / "storage" / "results.sqlite"
+    ).read_bytes() == b"synthetic data"
+
+
+@pytest.mark.parametrize("discard", [False, True])
+def test_only_separately_confirmed_generated_files_are_removed(
+    legacy, monkeypatch, discard
+):
+    from apprc.interfaces.cli import _typer_utils
+
+    container = legacy.directory.parent
+    generated = b"regenerable fixture"
+    (container / "generated.txt").write_bytes(generated)
+    (container / "ambiguous.txt").write_bytes(b"unrecognized fixture")
+    digest = hashlib.sha256(generated).hexdigest()
+    policy = rc.CleanStartPolicy(
+        (
+            rc.DisposableInstallFile("generated.txt", digest),
+            rc.DisposableInstallFile("ambiguous.txt", digest),
+        )
+    )
+    answers = iter((True, discard))
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: True)
+    monkeypatch.setattr(
+        _typer_utils, "cli_confirm", lambda *a, **k: next(answers)
+    )
+    _, clean_start = resolve_first_install_paths(
+        legacy, rc.ResolveOptions(), policy=policy, assume_yes=False
+    )
+    assert clean_start is not None
+    plan = _plan(legacy, clean_start)
+    pending = legacy.begin_operation(plan)
+    assert pending.record is not None and pending.record.operation is not None
+    stage_clean_start(clean_start, app_id=legacy.spec.app_id)
+    assert (clean_start.backup / "generated.txt").read_bytes() == generated
+    discard_clean_start_files(clean_start)
+    assert (clean_start.backup / "generated.txt").exists() is not discard
+    assert (
+        clean_start.backup / "ambiguous.txt"
+    ).read_bytes() == b"unrecognized fixture"
+    assert (
+        clean_start.backup / "storage" / "results.sqlite"
+    ).read_bytes() == b"synthetic data"

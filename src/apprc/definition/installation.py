@@ -21,6 +21,98 @@ class InstallationError(ValueError):
     """Installation authority is unsafe, stale, incomplete or incompatible."""
 
 
+class NativeAppdataConflict(InstallationError):
+    """Legacy entries occupying a product's native Linux data container."""
+
+    def __init__(self, container: Path, entries: tuple[Path, ...]) -> None:
+        self.container = container
+        self.entries = entries
+        paths = ", ".join(repr(path.name) for path in entries)
+        super().__init__(
+            f"Legacy native appdata at {container} blocks setup: {paths}."
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class DisposableInstallFile:
+    """A specific top-level generated file positively identified by SHA-256."""
+
+    name: str
+    sha256: str
+
+    def __post_init__(self) -> None:
+        if (
+            not self.name.isprintable()
+            or self.name
+            in {".", "..", "appdata", "installation", ".apprc-owner.json"}
+            or any(character in self.name for character in "/\\")
+            or re.fullmatch(r"[0-9a-f]{64}", self.sha256) is None
+        ):
+            raise InstallationError(
+                "Invalid disposable clean-start file declaration."
+            )
+
+
+@dataclass(frozen=True, slots=True)
+class CleanStartPolicy:
+    """App opt-in to a confirmed backup on first native Linux installation."""
+
+    disposable_files: tuple[DisposableInstallFile, ...] = ()
+
+    def __post_init__(self) -> None:
+        if len({item.name for item in self.disposable_files}) != len(
+            self.disposable_files
+        ):
+            raise InstallationError(
+                "Duplicate disposable clean-start file name."
+            )
+
+
+@dataclass(frozen=True, slots=True)
+class CleanStartEntry:
+    """One inventoried legacy entry and its optional confirmed deletion."""
+
+    name: str
+    revision: str
+    discard_sha256: str | None = None
+
+    def __post_init__(self) -> None:
+        if (
+            not self.name
+            or self.name in {".", "..", "appdata", "installation"}
+            or "/" in self.name
+            or "\x00" in self.name
+            or re.fullmatch(r"[0-9a-f]{64}", self.revision) is None
+        ):
+            raise InstallationError("Invalid clean-start inventory entry.")
+        if self.discard_sha256 is not None:
+            DisposableInstallFile(self.name, self.discard_sha256)
+
+
+@dataclass(frozen=True, slots=True)
+class CleanStartPlan:
+    """Exact caller-approved inventory and private backup destination."""
+
+    container: Path
+    backup: Path
+    entries: tuple[CleanStartEntry, ...]
+
+    def __post_init__(self) -> None:
+        prefix = f".{self.container.name}.apprc-backup-"
+        suffix = self.backup.name.removeprefix(prefix)
+        if (
+            not self.container.is_absolute()
+            or ".." in self.container.parts
+            or self.container.parent == self.container
+            or self.backup.parent != self.container.parent
+            or self.backup.name != prefix + suffix
+            or re.fullmatch(r"[0-9a-f]{32}", suffix) is None
+            or not self.entries
+            or len({entry.name for entry in self.entries}) != len(self.entries)
+        ):
+            raise InstallationError("Invalid clean-start backup or inventory.")
+
+
 class OperationStep(StrEnum):
     """Durable checkpoints; repository-specific actions remain ordinary calls."""
 
@@ -562,6 +654,7 @@ class InstallationOperation:
     publication: tuple[PublicationOutput, ...] = ()
     registration: OwnedOutput | None = None
     retention: frozenset[str] = frozenset()
+    clean_start: CleanStartPlan | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -720,6 +813,7 @@ class InstallPlan:
     generation_id: UUID
     kind: Literal["install", "replace", "repair"] = "install"
     command_name: str = ""
+    clean_start: CleanStartPlan | None = None
 
 
 @dataclass(frozen=True, slots=True)

@@ -12,6 +12,7 @@ from uuid import UUID
 
 from apprc.definition.app_config.spec import AppConfigSpec
 from apprc.definition.installation import (
+    CleanStartPlan,
     CleanupInventory,
     EditableCheckout,
     InitializationReport,
@@ -88,6 +89,7 @@ class InstallationManager:
         placement: InstallationPlacement,
         *,
         command_name: str | None = None,
+        clean_start: CleanStartPlan | None = None,
     ) -> InstallPlan:
         """Bind install/replace planning to this captured authority address."""
         from apprc.user_files.installation.operations import plan_install
@@ -98,6 +100,7 @@ class InstallationManager:
             placement,
             inspection=self.inspect(),
             command_name=command_name,
+            clean_start=clean_start,
         )
 
     def plan_uninstall(

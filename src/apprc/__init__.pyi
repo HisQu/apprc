@@ -3,6 +3,10 @@
 from apprc.definition.app_config.user_dotenv import UserDotenv as UserDotenv
 from apprc.definition.app_config.workspaces import Workspaces as Workspaces
 from apprc.definition.installation import (
+    CleanStartPlan as CleanStartPlan,
+    CleanStartPolicy as CleanStartPolicy,
+    DisposableInstallFile as DisposableInstallFile,
+    NativeAppdataConflict as NativeAppdataConflict,
     CleanupInventory as CleanupInventory,
     EditableCheckout as EditableCheckout,
     InitializationReport as InitializationReport,

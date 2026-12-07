@@ -757,6 +757,76 @@ def test_native_uninstall_keep_config_retires_program_and_support(
     assert not unknown_installation_file.exists()
 
 
+@pytest.mark.parametrize("editable", [False, True])
+def test_first_install_backs_up_legacy_linux_appdata(
+    tmp_path: Path, native_product: NativeProduct, editable: bool
+) -> None:
+    import pty
+
+    project, uv, setup, _, spec, _ = native_product
+    host, commands = _host(tmp_path / "host")
+    host["PATH"] += os.pathsep + str(uv.parent)
+    directory = installation_directory(
+        spec.metadata.identity.app_id, environment=host
+    )
+    legacy = directory.parent
+    (legacy / "storage").mkdir(parents=True)
+    (legacy / "storage" / "results.sqlite").write_bytes(b"synthetic database")
+    (legacy / "apprc.toml").write_text("synthetic configuration")
+    (legacy / "apprc.user.env").write_text("synthetic settings")
+    arguments = _install(setup, commands)
+    if editable:
+        run(
+            [str(uv), "sync", "--locked", "--no-default-groups"],
+            environment=host,
+            cwd=project,
+        )
+        arguments[0] = str(project / ".venv" / "bin" / "fixture-app")
+        arguments.append("-e")
+    declined = run(arguments, environment=host, cwd=project, check=False)
+    assert (
+        declined.returncode != 0
+        and "interactively" in declined.stdout + declined.stderr
+    )
+    assert not (directory / "installation.json").exists()
+    assert (
+        legacy / "storage" / "results.sqlite"
+    ).read_bytes() == b"synthetic database"
+    arguments.remove("--yes")
+    master, terminal = pty.openpty()
+    try:
+        with subprocess.Popen(
+            arguments,
+            stdin=terminal,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            cwd=project,
+            env=host,
+            text=True,
+        ) as process:
+            os.write(master, b"y\nn\n")
+            try:
+                output, _ = process.communicate(timeout=180)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.communicate()
+                raise
+        assert process.returncode == 0, output
+    finally:
+        os.close(terminal)
+        os.close(master)
+    assert _record(directory)["status"] == "ready"
+    assert (commands / "fixture-app").is_file()
+    assert (legacy / "appdata").is_dir() and not (legacy / "storage").exists()
+    (backup,) = legacy.parent.glob(f".{legacy.name}.apprc-backup-*")
+    assert "Backup destination" in output and str(backup) in output
+    assert (
+        backup / "storage" / "results.sqlite"
+    ).read_bytes() == b"synthetic database"
+    assert (backup / "apprc.toml").read_text() == "synthetic configuration"
+    assert (backup / "apprc.user.env").read_text() == "synthetic settings"
+
+
 def test_native_editable_registration_and_uninstall_preserve_checkout(
     tmp_path: Path,
     native_product: NativeProduct,

@@ -1399,6 +1399,21 @@ environment and actual interpreter prefix. Compare those paths before changing
 or reinstalling an environment; activating a shell environment does not change
 the interpreter already selected by `uv run`.
 
+### Start fresh when legacy Linux data blocks setup
+
+Run `demo app doctor` to see which entries block the new native data layout.
+For an app that enables clean-start recovery, rerun the same install command
+or native setup in a terminal and review the backup destination. Close any
+program that is using the legacy data before accepting the backup. AppRC
+starts with fresh resource directories and leaves the original files in the
+reported backup directory for you to inspect or restore as appropriate.
+
+Decline the prompt to leave the legacy entries in place. If setup is interrupted,
+retry the same setup or editable registration to resume the recorded operation.
+A separate prompt may offer to delete specific generated files after a successful
+installation. `--yes` supplies neither confirmation. Use the app's documented
+migration procedure when you want to carry legacy data into the new layout.
+
 ## Install from a Source Build
 
 Use a **Source Build (SB)** when the app enables distribution authoring in its

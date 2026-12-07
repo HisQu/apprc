@@ -479,7 +479,7 @@ def test_root_doctor_reports_missing_saved_capability_without_initializing() -> 
     not sys.platform.startswith("linux"),
     reason="Legacy native parent appdata migration is Linux-specific.",
 )
-def test_root_doctor_reports_legacy_migration_without_creating_new_store() -> (
+def test_root_doctor_reports_legacy_appdata_without_creating_new_store() -> (
     None
 ):
     environment = native_environment()
@@ -516,10 +516,11 @@ def test_root_doctor_reports_legacy_migration_without_creating_new_store() -> (
     installation = report["installation"]
     assert installation["status"] == "missing"
     assert any(
-        diagnostic["code"]
-        and "legacy" in diagnostic["message"].lower()
-        and "migrat" in diagnostic["message"].lower()
-        and diagnostic["recovery"]
+        diagnostic["code"] == "legacy-appdata"
+        and str(legacy_root) in diagnostic["message"]
+        and payload.name in diagnostic["message"]
+        and marker.name in diagnostic["message"]
+        and "backup" in diagnostic["recovery"]
         for diagnostic in installation["diagnostics"]
     )
     assert marker.read_bytes() == marker_content

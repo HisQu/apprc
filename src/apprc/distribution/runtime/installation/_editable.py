@@ -14,6 +14,7 @@ from uuid import UUID
 
 from apprc.definition.installation import (
     EditableCheckout,
+    CleanStartPlan,
     InstallationError,
     InstallationInspection,
     InstallationIdentity,
@@ -53,6 +54,7 @@ from ._transaction import (
     commit_activation,
     recover_installation_failure,
     require_update_record,
+    stage_installation_backup,
 )
 
 if TYPE_CHECKING:
@@ -70,6 +72,7 @@ def register_editable_application(
     command_directory: Path | None = None,
     assume_yes: bool = False,
     expected_update: tuple[UUID, str] | None = None,
+    clean_start: CleanStartPlan | None = None,
 ) -> InstallationInspection:
     """Register the existing checkout environment without managing its files."""
     if (
@@ -197,13 +200,18 @@ def register_editable_application(
             plan = manager.plan_resume()
         else:
             plan = manager.plan_install(
-                identity, runtime, placement, command_name=command_name
+                identity,
+                runtime,
+                placement,
+                command_name=command_name,
+                clean_start=clean_start,
             )
         operation_id = plan.operation_id
         resources = capture_resource_snapshot(plan.target.placement)
         activation_started = False
         try:
             current = manager.begin_operation(plan)
+            stage_installation_backup(manager, plan)
             if current.revision is None:
                 raise InstallationError(
                     "Pending editable registration has no revision."
@@ -299,6 +307,7 @@ def register_editable_application(
                 outputs=outputs,
                 command=global_command,
                 version=version,
+                clean_start=plan.clean_start,
             )
         except BaseException as error:
             committed = recover_installation_failure(

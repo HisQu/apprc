@@ -14,6 +14,7 @@ from uuid import UUID, uuid4
 
 from apprc.definition.installation import (
     EditableCheckout,
+    CleanStartPlan,
     InstallationError,
     InstallationInspection,
     InstallPlan,
@@ -53,6 +54,7 @@ from ._transaction import (
     commit_activation,
     recover_installation_failure,
     require_update_record,
+    stage_installation_backup,
 )
 
 if TYPE_CHECKING:
@@ -78,6 +80,7 @@ def install_application(
     other_app_id: str | None = None,
     reserve_other_native_paths: bool = False,
     expected_update: tuple[UUID, str] | None = None,
+    clean_start: CleanStartPlan | None = None,
     preview_alias: str | None = None,
     publish_preview_alias: bool = False,
 ) -> InstallationInspection:
@@ -281,7 +284,11 @@ def install_application(
             plan = manager.plan_resume()
         else:
             plan = manager.plan_install(
-                identity, runtime, placement, command_name=command_name
+                identity,
+                runtime,
+                placement,
+                command_name=command_name,
+                clean_start=clean_start,
             )
         version = (
             setup_version
@@ -436,6 +443,7 @@ def _activate_managed_candidate(
     activation_started = False
     try:
         current = manager.begin_operation(plan)
+        stage_installation_backup(manager, plan)
         if current.revision is None:
             raise InstallationError(
                 "Pending managed installation has no revision."
@@ -516,6 +524,7 @@ def _activate_managed_candidate(
             outputs=outputs,
             command=stable,
             version=observed.version or "",
+            clean_start=plan.clean_start,
         )
     except BaseException as error:
         committed = recover_installation_failure(

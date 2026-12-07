@@ -20,6 +20,7 @@ from typer.core import TyperGroup
 
 from apprc.definition.installation import (
     InstallationError,
+    NativeAppdataConflict,
 )
 from apprc.definition.resolution import ResolveOptions
 from apprc.definition.maintenance import MaintenanceHandlers
@@ -437,7 +438,7 @@ class CliRuntime(Generic[OptionsT, StateT]):
         ctx: typer.Context,
         options: OptionsT,
         *,
-        path_error: str | None = None,
+        path_error: str | NativeAppdataConflict | None = None,
     ) -> InstallationCommandContext:
         """Select host recovery context or declaration-only native recovery."""
         if self.native_binding is None:
@@ -518,7 +519,11 @@ class CliRuntime(Generic[OptionsT, StateT]):
             if not invocation.doctor:
                 raise
             diagnostic_context = self._installation_context(
-                ctx, options, path_error=str(error)
+                ctx,
+                options,
+                path_error=error
+                if isinstance(error, NativeAppdataConflict)
+                else str(error),
             )
             return CliRuntimeSession(apprc_context=diagnostic_context)
 

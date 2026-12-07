@@ -12,6 +12,7 @@ from pathlib import Path
 from uuid import UUID, uuid4
 
 from apprc.definition.installation import (
+    CleanStartPlan,
     CleanupInventory,
     EditableCheckout,
     InstallationDiagnostic,
@@ -41,6 +42,7 @@ from apprc.user_files.installation.coordination import (
 )
 from apprc.user_files.installation.discovery import inspect_installation
 from apprc.user_files.installation.planning import (
+    resource_roots,
     retains_path,
     validate_cleanup,
     validate_placement,
@@ -56,6 +58,7 @@ def plan_install(
     *,
     inspection: InstallationInspection,
     command_name: str | None = None,
+    clean_start: CleanStartPlan | None = None,
 ) -> InstallPlan:
     """Plan runtime registration or replacement with exact CAS preconditions."""
     record = inspection.require_usable()
@@ -81,7 +84,20 @@ def plan_install(
         raise InstallationError(
             "Resume the pending operation with plan_resume before planning another install."
         )
-    if placement.layout.mode == "native" and placement.appdata_dir is not None:
+    if clean_start is not None:
+        if record is not None:
+            raise InstallationError(
+                "Clean start is only for a first native installation."
+            )
+        _validate_clean_start_scope(
+            clean_start, placement, inspection.directory, runtime
+        )
+        from apprc.user_files.installation.conflicts import validate_clean_start
+
+        validate_clean_start(clean_start, app_id=identity.app_id, fresh=True)
+    elif (
+        placement.layout.mode == "native" and placement.appdata_dir is not None
+    ):
         import sys
 
         from apprc.user_files.installation.validation import (
@@ -117,7 +133,50 @@ def plan_install(
         kind="replace"
         if record is not None and record.active_runtime is not None
         else "install",
+        clean_start=clean_start,
     )
+
+
+def _validate_clean_start_scope(
+    clean_start: CleanStartPlan,
+    placement: InstallationPlacement,
+    directory: Path,
+    runtime: RuntimeSlot | EditableCheckout,
+) -> None:
+    """Keep the backup and legacy entries clear of current managed paths."""
+    import sys
+
+    from apprc.user_files.app_home.writes import managed_lock_path
+
+    container = clean_start.container
+    appdata = container / "appdata"
+    if (
+        sys.platform != "linux"
+        or placement.layout.mode != "native"
+        or placement.appdata_dir != appdata
+        or directory != container / "installation"
+        or any(
+            entry.name == managed_lock_path(appdata).name
+            for entry in clean_start.entries
+        )
+    ):
+        raise InstallationError(
+            "Clean start requires a first installation at the Linux native location."
+        )
+    protected = [path for _, path in resource_roots(placement)]
+    if isinstance(runtime, EditableCheckout):
+        protected.extend((runtime.project, runtime.environment))
+    for path in (
+        clean_start.backup,
+        *(container / item.name for item in clean_start.entries),
+    ):
+        if any(
+            path.is_relative_to(root) or root.is_relative_to(path)
+            for root in protected
+        ):
+            raise InstallationError(
+                f"Clean-start entry overlaps a managed path: {path}."
+            )
 
 
 def plan_resume(*, inspection: InstallationInspection) -> InstallPlan:
@@ -142,6 +201,17 @@ def plan_resume(*, inspection: InstallationInspection) -> InstallPlan:
         raise InstallationError(
             "Resume requires an exact pending installation candidate."
         )
+    if operation.clean_start is not None:
+        if operation.kind != "install" or record.active_runtime is not None:
+            raise InstallationError(
+                "Pending clean start has invalid installation authority."
+            )
+        _validate_clean_start_scope(
+            operation.clean_start,
+            operation.placement,
+            inspection.directory,
+            operation.intended.runtime,
+        )
     return InstallPlan(
         directory=inspection.directory,
         expected_revision=inspection.revision,
@@ -151,6 +221,7 @@ def plan_resume(*, inspection: InstallationInspection) -> InstallPlan:
         generation_id=record.generation_id,
         kind=operation.kind,
         command_name=record.command_name,
+        clean_start=operation.clean_start,
     )
 
 
@@ -372,6 +443,24 @@ def _checked(plan: OperationPlan) -> InstallationInspection:
                     "Pending installation operation changed after planning."
                 )
             return inspection
+        if plan.clean_start is not None:
+            if record is not None or plan.kind != "install":
+                raise InstallationError(
+                    "Clean start requires missing installation authority."
+                )
+            _validate_clean_start_scope(
+                plan.clean_start,
+                plan.target.placement,
+                plan.directory,
+                plan.target.runtime,
+            )
+            from apprc.user_files.installation.conflicts import (
+                validate_clean_start,
+            )
+
+            validate_clean_start(
+                plan.clean_start, app_id=inspection.app_id, fresh=True
+            )
         if plan.kind == "repair":
             if record is None or plan.generation_id != record.generation_id:
                 raise InstallationError(
@@ -444,6 +533,9 @@ def begin_operation(plan: OperationPlan) -> InstallationInspection:
             retention=plan.retention
             if isinstance(plan, UninstallPlan)
             else frozenset(),
+            clean_start=plan.clean_start
+            if isinstance(plan, InstallPlan)
+            else None,
         )
         generation = (
             plan.expected_generation

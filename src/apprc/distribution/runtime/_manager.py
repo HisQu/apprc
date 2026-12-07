@@ -215,9 +215,9 @@ def _install_managed(
     )
     from apprc.distribution.runtime.installation._transaction import (
         installation_maintenance_group,
+        resolve_first_install_paths,
     )
     from apprc.interfaces.cli.context import CliRuntimeOptions
-    from apprc.user_files.app_home.layouts import resolve_app_paths
 
     from apprc.interfaces.cli.options import native_runtime_parser
 
@@ -304,11 +304,12 @@ def _install_managed(
                 "Setup cancelled. The editable installation was kept."
             )
         options.yes = True
+    clean_start = None
     if previous is not None:
         placement = previous.placement
     else:
-        paths = resolve_app_paths(
-            manager.spec,
+        paths, clean_start = resolve_first_install_paths(
+            manager,
             ResolveOptions(
                 env_files=captured_options.env_files,
                 env_file_overrides_os_environ=(
@@ -318,7 +319,10 @@ def _install_managed(
                 workspace=captured_options.workspace,
                 layout=captured_options.layout or binding.layout,
             ),
-            environment,
+            policy=binding.clean_start
+            if smoke_command_directory is None
+            else None,
+            assume_yes=options.yes,
         )
 
         placement = InstallationPlacement.from_paths(
@@ -397,6 +401,7 @@ def _install_managed(
                 else None,
                 reserve_other_native_paths=preview is not None,
                 expected_update=expected_update,
+                clean_start=clean_start,
                 preview_alias=preview_alias_name(binding.command_name, ())
                 if regular is not None and smoke_command_directory is None
                 else None,

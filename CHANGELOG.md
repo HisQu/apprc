@@ -88,6 +88,10 @@ This changelog follows Keep a Changelog 2.0.0 and Semantic Versioning 2.0.0.
 
 ### ✨ Added
 
+- Offer a confirmed clean start when legacy appdata blocks an opted-in app's
+  first native Linux install. AppRC reports the exact backup, resumes interrupted
+  moves, and requires separate consent before removing generated files.
+
 ### 🛠️ Changed
 
 ### 🗑️ Deprecated

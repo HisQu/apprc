@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import os
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from uuid import UUID
 from apprc.definition.installation import InstallationRetirement
@@ -77,6 +77,15 @@ def installation_lock(
         timeout=timeout,
         cancelled=cancelled,
     ):
+        yield
+
+
+@contextmanager
+def installation_locks(*directories: Path) -> Iterator[None]:
+    """Lock related product namespaces in the same order across operations."""
+    with ExitStack() as locks:
+        for directory in sorted(set(directories)):
+            locks.enter_context(installation_lock(directory))
         yield
 
 

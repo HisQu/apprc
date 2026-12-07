@@ -1074,7 +1074,7 @@ def test_editable_update_uses_saved_checkout_and_reports_partial_failure(
         if outcome == "registration":
             recovery = capsys.readouterr().err.splitlines()
             assert any("retry registration" in line for line in recovery[:-1])
-            assert shlex.split(recovery[-1]) == calls[1][0][:-6]
+            assert shlex.split(recovery[-1]) == calls[1][0][:-4]
             fail_registration = False
             calls.clear()
             confirmed.clear()

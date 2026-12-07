@@ -7,6 +7,7 @@ same lock protocol can survive removal of an editable application environment.
 from __future__ import annotations
 
 import os
+from hashlib import sha256
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -32,12 +33,13 @@ def _identity(info: os.stat_result) -> tuple[int, int]:
     return info.st_dev, info.st_ino
 
 
-def checkout_namespace(repository: Path) -> Path:
-    """Keep the shared lock outside the physical checkout it protects."""
-    return repository.with_name(f".{repository.name}.apprc-checkout")
+def checkout_namespace(repository: Path, installation: Path) -> Path:
+    """Put both products' checkout lock in their common native data home."""
+    key = sha256(os.fsencode(os.path.normcase(repository))).hexdigest()
+    return installation.parent.parent / ".apprc-checkouts" / key
 
 
-def prepare_checkout_namespace(path: Path) -> None:
+def _prepare_checkout_namespace(path: Path) -> None:
     """Set up the user-owned lock namespace without touching the checkout."""
     path.mkdir(mode=0o700, parents=True, exist_ok=True)
     info = path.stat()
@@ -52,7 +54,7 @@ def checkout_operation_lock(
 
     def prepare(path: Path) -> None:
         guard_path(path)
-        prepare_checkout_namespace(path)
+        _prepare_checkout_namespace(path)
 
     return namespace_lock(
         directory, prepare_directory=prepare, guard_path=guard_path

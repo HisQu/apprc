@@ -7,6 +7,7 @@ import errno
 import json
 import os
 import stat
+from contextlib import ExitStack
 from pathlib import Path
 from uuid import UUID
 
@@ -307,37 +308,63 @@ def finalize_repository(proof: Path, parent: int, token: str) -> None:
             raise ValueError("Repository finalizer overlaps its target.")
     waiter = process_waiter._open_process_waiter(parent, token)
     process_waiter._wait_open_process(waiter)
-    checkout = namespace.checkout_namespace(repository)
-    with (
-        namespace.checkout_operation_lock(
-            checkout, guard_path=_assert_no_links
-        ),
-        namespace.namespace_lock(
-            directory,
-            prepare_directory=_existing_namespace_directory,
-            guard_path=_assert_no_links,
-        ),
-    ):
-        sibling = value.get("sibling")
-        if sibling is not None:
-            if (
-                not isinstance(sibling, dict)
-                or set(sibling) != {"directory", "revision"}
-                or not isinstance(sibling["directory"], str)
-            ):
-                raise ValueError(
-                    "Repository proof has an invalid sibling observation."
+    sibling = value.get("sibling")
+    peer = None
+    revision = None
+    if sibling is not None:
+        if (
+            not isinstance(sibling, dict)
+            or set(sibling) != {"directory", "revision"}
+            or not isinstance(sibling["directory"], str)
+            or (
+                sibling["revision"] is not None
+                and (
+                    not isinstance(sibling["revision"], str)
+                    or re.fullmatch(r"[0-9a-f]{64}", sibling["revision"])
+                    is None
                 )
-            peer = Path(sibling["directory"])
-            if (
-                peer == directory
-                or peer.name != directory.name
-                or peer.parent.parent != directory.parent.parent
-                or ".." in peer.parts
-            ):
-                raise ValueError(
-                    "Repository proof has an unsafe sibling address."
+            )
+        ):
+            raise ValueError(
+                "Repository proof has an invalid sibling observation."
+            )
+        peer = Path(sibling["directory"])
+        revision = sibling["revision"]
+        if (
+            peer == directory
+            or peer.name != directory.name
+            or peer.parent.parent != directory.parent.parent
+            or ".." in peer.parts
+            or peer.is_relative_to(repository)
+        ):
+            raise ValueError("Repository proof has an unsafe sibling address.")
+
+    def prepare_peer(path: Path) -> None:
+        _assert_no_links(path)
+        path.mkdir(mode=0o700, parents=True, exist_ok=True)
+        _existing_namespace_directory(path)
+
+    with ExitStack() as locks:
+        if peer is not None:
+            checkout = namespace.checkout_namespace(repository, directory)
+            locks.enter_context(
+                namespace.checkout_operation_lock(
+                    checkout, guard_path=_assert_no_links
                 )
+            )
+        for selected in (
+            sorted((directory, peer)) if peer is not None else (directory,)
+        ):
+            locks.enter_context(
+                namespace.namespace_lock(
+                    selected,
+                    prepare_directory=_existing_namespace_directory
+                    if selected == directory
+                    else prepare_peer,
+                    guard_path=_assert_no_links,
+                )
+            )
+        if peer is not None:
             authority = peer / "installation.json"
             _assert_no_links(authority)
             observed = (
@@ -345,7 +372,7 @@ def finalize_repository(proof: Path, parent: int, token: str) -> None:
                 if authority.exists()
                 else None
             )
-            if observed != sibling["revision"]:
+            if observed != revision:
                 raise ValueError(
                     f"Sibling installation changed at {peer}. Repository was kept."
                 )

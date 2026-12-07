@@ -38,7 +38,7 @@ from apprc.distribution.runtime.backend import (
 from apprc.distribution.runtime.probe import (
     _probe_runtime_observations,
 )
-from apprc.user_files.installation.coordination import installation_lock
+from apprc.user_files.installation.coordination import installation_locks
 
 from ._commands import (
     command_filename,
@@ -118,7 +118,8 @@ def register_editable_application(
     environment = manager.environment
     _validate_editable_metadata(interpreter, identity, environment)
     sibling = runtime.sibling_app_id
-    if sibling is not None or expected_update_head is not None:
+    directories = (manager.directory,)
+    if sibling is not None:
         from apprc.distribution.runtime._update_handoff import (
             checkout_operation_lock,
         )
@@ -130,11 +131,20 @@ def register_editable_application(
         )
 
         checkout_lock = checkout_operation_lock(
-            checkout_namespace(editable_checkout_root(project) or project)
+            checkout_namespace(
+                editable_checkout_root(project) or project, manager.directory
+            )
+        )
+        from apprc.user_files.installation.discovery import (
+            installation_directory,
+        )
+
+        directories += (
+            installation_directory(sibling, environment=environment),
         )
     else:
         checkout_lock = nullcontext()
-    with checkout_lock, installation_lock(manager.directory):
+    with checkout_lock, installation_locks(*directories):
         if not resolve_editable_environment(project).samefile(environment_path):
             raise InstallationError(
                 "The checkout no longer selects the recorded environment."

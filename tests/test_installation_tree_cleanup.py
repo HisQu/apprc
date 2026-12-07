@@ -393,6 +393,119 @@ def test_repository_target_is_workspace_checkout_and_is_deferred(
     ).can_execute
 
 
+def _separate_sibling_checkouts(tmp_path: Path, *, shared_resources: bool):
+    from dataclasses import replace
+    from apprc.definition.installation import (
+        EditableCheckout,
+        InstallationPlacement,
+    )
+    from apprc.definition.paths import Layout
+    from apprc.user_files.installation.coordination import (
+        installation_lock,
+        write_record,
+    )
+    from tests.support_installation import installation_record
+
+    repository = tmp_path / "checkout"
+    (repository / ".git").mkdir(parents=True)
+    peer_project = tmp_path / "other-checkout"
+    peer_project.mkdir()
+    root = (
+        repository if shared_resources else peer_project
+    ) / "preview-resources"
+    root.mkdir()
+    payload = root / "appdata" / "payload"
+    payload.parent.mkdir()
+    payload.write_text("sibling data")
+    base = installation_record()
+    sibling_id = "other-app"
+    directory = tmp_path / "authority" / base.identity.app_id / "installation"
+    sibling = tmp_path / "authority" / sibling_id / "installation"
+    regular = replace(
+        base,
+        status="ready",
+        placement=InstallationPlacement(Layout.native()),
+        active_runtime=EditableCheckout(
+            repository, repository / ".venv", sibling_app_id=sibling_id
+        ),
+    )
+    other = replace(
+        installation_record(),
+        status="ready",
+        identity=replace(
+            base.identity, app_id=sibling_id, commands=(sibling_id,)
+        ),
+        command_name=sibling_id,
+        placement=InstallationPlacement(
+            Layout.single_root(root),
+            appdata_dir=payload.parent,
+            capabilities=frozenset({"appdata"}),
+        ),
+        active_runtime=EditableCheckout(
+            peer_project,
+            peer_project / ".venv",
+            sibling_app_id=regular.identity.app_id,
+        ),
+    )
+    for address, record in ((directory, regular), (sibling, other)):
+        with installation_lock(address):
+            write_record(address, record, expected_revision=None)
+    return directory, sibling, other, payload
+
+
+def test_repository_removal_protects_resources_of_sibling_in_another_checkout(
+    tmp_path,
+):
+    directory, _, _, payload = _separate_sibling_checkouts(
+        tmp_path, shared_resources=True
+    )
+    with pytest.raises(
+        InstallationError, match="Removal overlaps a protected path"
+    ):
+        prepare_uninstall(directory, remove_repository=True)
+    assert payload.read_text() == "sibling data"
+
+
+def test_pending_removal_accepts_fresh_review_of_changed_independent_sibling(
+    tmp_path,
+):
+    from dataclasses import replace
+    from uuid import uuid4
+    from apprc.distribution.runtime._uninstall_controller import stage_uninstall
+    from apprc.user_files.installation.coordination import (
+        installation_lock,
+        write_record,
+    )
+    from apprc.user_files.installation.discovery import inspect_installation
+
+    directory, sibling, other, payload = _separate_sibling_checkouts(
+        tmp_path, shared_resources=False
+    )
+    prepared = prepare_uninstall(directory, remove_repository=True)
+    assert prepared.plan is not None
+    staged = stage_uninstall(prepared.plan)
+    revision = inspect_installation(
+        sibling, app_id=other.identity.app_id
+    ).revision
+    with installation_lock(sibling):
+        new_revision = write_record(
+            sibling,
+            replace(other, generation_id=uuid4()),
+            expected_revision=revision,
+        )
+    with pytest.raises(InstallationError, match="sibling installation changed"):
+        stage_uninstall(staged)
+    reviewed = prepare_uninstall(directory, remove_repository=True)
+    assert reviewed.plan is not None
+    resumed = stage_uninstall(reviewed.plan)
+    assert resumed.operation_id == staged.operation_id
+    assert (
+        resumed.repository_sibling is not None
+        and resumed.repository_sibling.revision == new_revision
+    )
+    assert payload.read_text() == "sibling data"
+
+
 def test_repository_finalizer_preserves_external_link_targets(
     tmp_path: Path,
 ) -> None:

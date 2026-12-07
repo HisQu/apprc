@@ -1133,6 +1133,29 @@ def _remove_selected_data(
     app_id = plan.app_id
     operation = record.operation
     assert operation is not None
+    repository_entries = [
+        entry for entry in inventory.entries if entry.kind == "repository"
+    ]
+    if repository_entries:
+        repository_entry = repository_entries[0]
+        repository_proof: dict[str, object] = {
+            "directory": str(directory),
+            "app_id": app_id,
+            "generation_id": str(plan.expected_generation),
+            "repository": str(repository_entry.path),
+            "revision": repository_entry.revision,
+        }
+        sibling = plan.repository_sibling
+        if sibling is not None:
+            repository_proof["sibling"] = {
+                "directory": str(sibling.directory),
+                "revision": sibling.revision,
+            }
+        write_bytes_atomic(
+            recovery / "repository.json",
+            (json.dumps(repository_proof, sort_keys=True) + "\n").encode(),
+            private=True,
+        )
     if OperationStep.DATA_REMOVED not in operation.steps:
         _restore_support(recovery, directory)
         _backup_support(inventory.entries, directory, recovery)
@@ -1156,29 +1179,6 @@ def _remove_selected_data(
                 (
                     json.dumps(expected_finalization, sort_keys=True) + "\n"
                 ).encode("utf-8"),
-                private=True,
-            )
-        repository_entries = [
-            entry for entry in inventory.entries if entry.kind == "repository"
-        ]
-        if repository_entries:
-            repository_entry = repository_entries[0]
-            repository_proof: dict[str, object] = {
-                "directory": str(directory),
-                "app_id": app_id,
-                "generation_id": str(plan.expected_generation),
-                "repository": str(repository_entry.path),
-                "revision": repository_entry.revision,
-            }
-            sibling = plan.repository_sibling
-            if sibling is not None:
-                repository_proof["sibling"] = {
-                    "directory": str(sibling.directory),
-                    "revision": sibling.revision,
-                }
-            write_bytes_atomic(
-                recovery / "repository.json",
-                (json.dumps(repository_proof, sort_keys=True) + "\n").encode(),
                 private=True,
             )
         roots = tuple(root for _, root in resource_roots(record.placement))

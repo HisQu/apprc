@@ -65,9 +65,9 @@ def check_checkout_unused(
     repository: Path, sibling: InstallationInspection | None
 ) -> None:
     """Protect a checkout used by an active or pending sibling installation."""
-    record = sibling.record if sibling is not None else None
-    if record is None:
+    if sibling is None or sibling.record is None:
         return
+    record = sibling.record
     operation = record.operation
     intended = operation.intended if operation is not None else None
     for runtime in (
@@ -81,6 +81,14 @@ def check_checkout_unused(
             raise InstallationError(
                 f"The {record.command_name} registration still uses {repository}. Uninstall it before removing this checkout."
             )
+
+    from apprc.distribution.runtime._uninstall_controller import (
+        check_protected_removal_paths,
+    )
+
+    check_protected_removal_paths(
+        (repository,), _protected_product_paths(sibling)
+    )
 
 
 def read_products(
@@ -159,7 +167,6 @@ def check_other_product_paths(
         installation_directory,
         native_user_directories,
     )
-    from apprc.user_files.installation.planning import resource_roots
 
     directory = installation_directory(other_app_id, environment=environment)
     inspection = inspect_installation(directory, app_id=other_app_id)
@@ -167,11 +174,20 @@ def check_other_product_paths(
         raise InstallationError(
             f"Cannot verify separation from {other_app_id}. Inspect its installation first."
         )
-    protected = [directory]
+    protected = list(_protected_product_paths(inspection))
     if reserve_native_paths:
         protected.extend(
             native_user_directories(other_app_id, environment=environment)
         )
+    check_protected_removal_paths(paths, tuple(protected))
+
+
+def _protected_product_paths(
+    inspection: InstallationInspection,
+) -> tuple[Path, ...]:
+    from apprc.user_files.installation.planning import resource_roots
+
+    protected = [inspection.directory]
     record = inspection.record
     if record is not None:
         protected.extend(path for _, path in resource_roots(record.placement))
@@ -191,4 +207,4 @@ def check_other_product_paths(
                     for _, path in resource_roots(operation.intended.placement)
                 )
             protected.extend(output.path for output in operation.publication)
-    check_protected_removal_paths(paths, tuple(protected))
+    return tuple(protected)

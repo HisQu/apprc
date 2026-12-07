@@ -13,6 +13,7 @@ import sys
 import tempfile
 import tomllib
 from collections.abc import Callable, Mapping, Sequence
+from contextlib import nullcontext
 from pathlib import Path
 from queue import Empty, Queue
 from threading import Thread
@@ -384,7 +385,7 @@ def _editable_refresh(
     authority: Path,
     revision: str,
     maintenance_group: str,
-    candidate: str,
+    candidate: str | None,
 ) -> EditableRefresh:
     command_dir = recorded_command_directory(record, authority.parent)
     if command_dir is None:
@@ -411,8 +412,11 @@ def _editable_refresh(
             str(record.generation_id),
             "--apprc-update-revision",
             revision,
-            "--apprc-update-head",
-            candidate,
+            *(
+                ["--apprc-update-head", candidate]
+                if candidate is not None
+                else []
+            ),
         ],
         "retry": _retry_command(retry),
         "executables": [
@@ -466,9 +470,22 @@ def _editable_update(
             "The checkout must be on a branch with a configured upstream."
         ) from error
     head = _git_value(git, cwd, "rev-parse", "HEAD", env=environment)
+    from apprc.distribution.runtime._native_product import (
+        inspect_editable_sibling,
+    )
+
+    authority = Path(work["authority"])
+    sibling = inspect_editable_sibling(
+        authority.parent, record.identity.app_id, runtime
+    )
     checkout = editable_checkout_root(project) or project
-    shared_lock = checkout_namespace(checkout)
-    with checkout_operation_lock(shared_lock):
+    if sibling is not None:
+        shared_lock = checkout_namespace(checkout, authority.parent)
+        work["checkout_namespace"] = str(shared_lock)
+        lock = checkout_operation_lock(shared_lock)
+    else:
+        lock = nullcontext()
+    with lock:
         subprocess.run(
             [git, "-C", str(cwd), "fetch"], env=environment, check=True
         )
@@ -480,7 +497,6 @@ def _editable_update(
             "@{upstream}^{commit}",
             env=environment,
         )
-    work["checkout_namespace"] = str(shared_lock)
     if subprocess.run(
         [git, "-C", str(cwd), "merge-base", "--is-ancestor", head, candidate],
         env=environment,
@@ -506,22 +522,6 @@ def _editable_update(
         f" Prepare application assets with {json.dumps(prepare)} before synchronization."
         if prepare
         else ""
-    )
-    from apprc.distribution.runtime._native_product import (
-        inspect_editable_sibling,
-    )
-
-    authority = Path(work["authority"])
-    refresh = _editable_refresh(
-        record,
-        runtime,
-        authority,
-        work["revision"],
-        maintenance_group,
-        candidate,
-    )
-    sibling = inspect_editable_sibling(
-        authority.parent, record.identity.app_id, runtime
     )
     affected = record.command_name
     if sibling is not None:
@@ -555,6 +555,14 @@ def _editable_update(
                     )
                     affected += f" and {other_record.command_name}"
                     break
+    refresh = _editable_refresh(
+        record,
+        runtime,
+        authority,
+        work["revision"],
+        maintenance_group,
+        candidate if "sibling" in work else None,
+    )
     confirm(
         f"{change}{preparation} Synchronize the recorded environment at {prefix} "
         f"using the project's default dependency selection and refresh registration for {affected}?"

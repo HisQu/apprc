@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 from hashlib import sha256
+import ctypes
 import os
 from pathlib import Path
 import stat
@@ -24,13 +25,22 @@ from apprc.user_files.installation.validation import (
 )
 
 
+class CleanStartInventoryChanged(InstallationError):
+    """The accepted inventory needs a fresh review after safe rollback."""
+
+
 def _entry_revision(path: Path, *, device: int) -> str:
     """Fingerprint the entry and descendants without reading user data."""
     digest = sha256()
     pending = [path]
     while pending:
         item = pending.pop()
-        info = item.lstat()
+        try:
+            info = item.lstat()
+        except FileNotFoundError as error:
+            raise CleanStartInventoryChanged(
+                f"Clean-start entry disappeared: {item}. Review the inventory again."
+            ) from error
         directory = stat.S_ISDIR(info.st_mode)
         if (
             not (directory or stat.S_ISREG(info.st_mode))
@@ -119,7 +129,7 @@ def _backup_contents(plan: CleanStartPlan) -> dict[str, Path]:
         return {}
     if (
         not stat.S_ISDIR(info.st_mode)
-        or info.st_uid != plan.container.stat().st_uid
+        or info.st_uid != os.geteuid()
         or info.st_mode & 0o077
         or info.st_dev != plan.container.stat().st_dev
         or plan.backup.is_mount()
@@ -150,7 +160,7 @@ def validate_clean_start(
         or set(originals) & set(staged)
         or set(originals) | set(staged) != names
     ):
-        raise InstallationError(
+        raise CleanStartInventoryChanged(
             f"Clean-start inventory changed at {plan.container}. Review it again before installing."
         )
     device = plan.container.stat().st_dev
@@ -161,9 +171,41 @@ def validate_clean_start(
             entry.discard_sha256 is not None
             and not _disposable(actual, entry.discard_sha256)
         ):
-            raise InstallationError(
+            raise CleanStartInventoryChanged(
                 f"Clean-start entry changed: {actual}. Review it again before installing."
             )
+
+
+def _move_reviewed_entry(
+    source: Path, destination: Path, entry: CleanStartEntry, *, device: int
+) -> None:
+    """Verify the entry again and atomically refuse an occupied destination."""
+    assert_no_links(source)
+    assert_no_links(destination.parent)
+    if _entry_revision(source, device=device) != entry.revision:
+        raise CleanStartInventoryChanged(
+            f"Clean-start entry changed: {source}. Review the inventory again."
+        )
+    # > Linux renameat2 with RENAME_NOREPLACE prevents a concurrent destination overwrite.
+    try:
+        rename = ctypes.CDLL(None, use_errno=True).renameat2
+    except AttributeError as error:
+        raise InstallationError(
+            "Atomic backup moves are unavailable on this Linux runtime."
+        ) from error
+    rename.argtypes = (
+        ctypes.c_int,
+        ctypes.c_char_p,
+        ctypes.c_int,
+        ctypes.c_char_p,
+        ctypes.c_uint,
+    )
+    rename.restype = ctypes.c_int
+    if rename(-100, os.fsencode(source), -100, os.fsencode(destination), 1):
+        code = ctypes.get_errno()
+        raise OSError(
+            code, os.strerror(code), str(source), None, str(destination)
+        )
 
 
 def stage_clean_start(plan: CleanStartPlan, *, app_id: str) -> None:
@@ -172,11 +214,13 @@ def stage_clean_start(plan: CleanStartPlan, *, app_id: str) -> None:
     with managed_write_lock(plan.container, child):
         validate_clean_start(plan, app_id=app_id, fresh=False)
         plan.backup.mkdir(mode=0o700, exist_ok=True)
+        _backup_contents(plan)
+        device = plan.container.stat().st_dev
         for entry in plan.entries:
             source = plan.container / entry.name
             destination = plan.backup / entry.name
-            if source.exists():
-                source.rename(destination)
+            if os.path.lexists(source):
+                _move_reviewed_entry(source, destination, entry, device=device)
         validate_clean_start(plan, app_id=app_id, fresh=False)
 
 
@@ -200,7 +244,9 @@ def restore_clean_start(plan: CleanStartPlan) -> None:
                     f"Cannot restore {source} to {target}. Backup remains at {plan.backup}."
                 )
         for name, source in staged.items():
-            source.rename(plan.container / name)
+            _move_reviewed_entry(
+                source, plan.container / name, entries[name], device=device
+            )
         plan.backup.rmdir()
 
 

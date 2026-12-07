@@ -381,12 +381,21 @@ def recover_installation_failure(
             raise InstallationError(
                 "Installation authority changed; rollback was not authorized."
             )
+        from apprc.user_files.installation.conflicts import (
+            CleanStartInventoryChanged,
+            restore_clean_start,
+        )
+
         operation = record.operation
+        fresh_review = plan.clean_start is not None and isinstance(
+            error, CleanStartInventoryChanged
+        )
+        previous = None if fresh_review else prior.record
         _command_publication.restore_commands(manager, operation.publication)
         rollback_resources(manager, plan, latest, resources)
         runtime = plan.target.runtime
         if isinstance(runtime, RuntimeSlot):
-            if candidate_existed:
+            if candidate_existed and not fresh_review:
                 raise InstallationError(
                     "The resumed runtime candidate retains preparation effects; resume or repair this exact attempt."
                 )
@@ -397,13 +406,9 @@ def recover_installation_failure(
                     "New runtime candidate is busy; retry recovery after its processes exit."
                 )
         if plan.clean_start is not None:
-            from apprc.user_files.installation.conflicts import (
-                restore_clean_start,
-            )
-
             restore_clean_start(plan.clean_start)
         previous_operation = (
-            prior.record.operation if prior.record is not None else None
+            previous.operation if previous is not None else None
         )
         _command_publication.discard_rollback_images(
             manager.directory,
@@ -415,7 +420,7 @@ def recover_installation_failure(
         manager.rollback_installation(
             operation_id=plan.operation_id,
             expected_revision=latest.revision,
-            previous=prior.record,
+            previous=previous,
         )
         error.add_note("AppRC installation changes were rolled back.")
         return None

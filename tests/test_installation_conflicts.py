@@ -12,13 +12,16 @@ from apprc.distribution.runtime.installation._resources import (
     capture_resource_snapshot,
 )
 from apprc.distribution.runtime.installation._transaction import (
+    checkpoint,
+    checkpoint_activation,
+    commit_activation,
     recover_installation_failure,
     resolve_first_install_paths,
 )
 from apprc.services.installation import InstallationManager
 from apprc.user_files.app_home.layouts import resolve_app_paths
 from apprc.user_files.installation.conflicts import (
-    discard_clean_start_files,
+    CleanStartInventoryChanged,
     inspect_clean_start,
     stage_clean_start,
 )
@@ -202,7 +205,34 @@ def test_only_separately_confirmed_generated_files_are_removed(
     assert pending.record is not None and pending.record.operation is not None
     stage_clean_start(clean_start, app_id=legacy.spec.app_id)
     assert (clean_start.backup / "generated.txt").read_bytes() == generated
-    discard_clean_start_files(clean_start)
+    revision = pending.revision
+    assert revision is not None
+    runtime = plan.target.runtime
+    for step in (
+        rc.OperationStep.RUNTIME_PREPARED,
+        rc.OperationStep.RUNTIME_VALIDATED,
+        rc.OperationStep.RESOURCES_READY,
+    ):
+        revision = checkpoint(
+            legacy,
+            plan.operation_id,
+            revision,
+            step,
+            runtime if step is rc.OperationStep.RUNTIME_VALIDATED else None,
+        )
+    revision = checkpoint_activation(legacy, plan.operation_id, revision)
+    assert (clean_start.backup / "generated.txt").read_bytes() == generated
+    result = commit_activation(
+        legacy,
+        operation_id=plan.operation_id,
+        revision=revision,
+        observed=runtime,
+        outputs=[],
+        command=container / "fixture",
+        version="1.0.0",
+        clean_start=clean_start,
+    )
+    assert result.status == "ready"
     assert (clean_start.backup / "generated.txt").exists() is not discard
     assert (
         clean_start.backup / "ambiguous.txt"
@@ -210,3 +240,47 @@ def test_only_separately_confirmed_generated_files_are_removed(
     assert (
         clean_start.backup / "storage" / "results.sqlite"
     ).read_bytes() == b"synthetic data"
+
+
+def test_changed_inventory_after_interruption_reopens_review(legacy):
+    clean_start = inspect_legacy(legacy)
+    plan = _plan(legacy, clean_start)
+    legacy.begin_operation(plan)
+    clean_start.backup.mkdir(mode=0o700)
+    moved = clean_start.container / "apprc.toml"
+    moved.rename(clean_start.backup / moved.name)
+    changed = clean_start.container / "apprc.user.env"
+    changed.write_text("updated after interruption")
+    pending = legacy.inspect()
+    resumed = legacy.plan_resume()
+    with pytest.raises(CleanStartInventoryChanged) as stale:
+        stage_clean_start(clean_start, app_id=legacy.spec.app_id)
+    recover_installation_failure(
+        legacy,
+        resumed,
+        pending,
+        stale.value,
+        resources=capture_resource_snapshot(resumed.target.placement),
+        activation_started=False,
+    )
+    assert legacy.inspect().status == "missing"
+    assert moved.read_bytes() == b"synthetic configuration"
+    assert changed.read_text() == "updated after interruption"
+    assert not clean_start.backup.exists()
+    review = inspect_legacy(legacy)
+    assert review.entries != clean_start.entries
+    assert legacy.begin_operation(_plan(legacy, review)).status == "provisional"
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "apprc.toml",
+        "apprc.user.env",
+        "apprc.defaults.env",
+        "apprc.workspace.env",
+    ],
+)
+def test_configuration_cannot_be_declared_disposable(name):
+    with pytest.raises(rc.InstallationError, match="Invalid disposable"):
+        rc.DisposableInstallFile(name, "a" * 64)

@@ -14,6 +14,12 @@ from pathlib import Path
 from typing import Literal
 from uuid import UUID
 
+from apprc.definition.config_filenames import (
+    DEFAULT_APPRC_TOML_FILENAME,
+    DEFAULT_DEFAULTS_DOTENV_FILENAME,
+    DEFAULT_USER_DOTENV_FILENAME,
+    DEFAULT_WORKSPACE_DOTENV_FILENAME,
+)
 from apprc.definition.paths import AppPaths, Layout, Paths, ResourceKind
 
 
@@ -44,7 +50,17 @@ class DisposableInstallFile:
         if (
             not self.name.isprintable()
             or self.name
-            in {".", "..", "appdata", "installation", ".apprc-owner.json"}
+            in {
+                ".",
+                "..",
+                "appdata",
+                "installation",
+                ".apprc-owner.json",
+                DEFAULT_APPRC_TOML_FILENAME,
+                DEFAULT_DEFAULTS_DOTENV_FILENAME,
+                DEFAULT_USER_DOTENV_FILENAME,
+                DEFAULT_WORKSPACE_DOTENV_FILENAME,
+            }
             or any(character in self.name for character in "/\\")
             or re.fullmatch(r"[0-9a-f]{64}", self.sha256) is None
         ):

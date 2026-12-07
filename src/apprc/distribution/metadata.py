@@ -68,6 +68,13 @@ def _validate_project_declaration(
         raise ValueError(
             "Committed project metadata does not match the author declaration."
         )
+    if (
+        spec.clean_start != committed_spec.clean_start
+        or authored_spec.clean_start != committed_spec.clean_start
+    ):
+        raise ValueError(
+            "Committed clean-start policy does not match the author declaration."
+        )
     authored_hooks = _declared_hooks(spec.metadata.project_root)
     committed_hooks = _declared_hooks(committed_project)
     if authored_hooks != committed_hooks:

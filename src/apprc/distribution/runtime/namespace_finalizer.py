@@ -309,10 +309,8 @@ def finalize_repository(proof: Path, parent: int, token: str) -> None:
     process_waiter._wait_open_process(waiter)
     checkout = namespace.checkout_namespace(repository)
     with (
-        namespace.namespace_lock(
-            checkout,
-            prepare_directory=namespace.prepare_checkout_namespace,
-            guard_path=_assert_no_links,
+        namespace.checkout_operation_lock(
+            checkout, guard_path=_assert_no_links
         ),
         namespace.namespace_lock(
             directory,

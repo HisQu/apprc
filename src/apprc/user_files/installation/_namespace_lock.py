@@ -45,6 +45,20 @@ def prepare_checkout_namespace(path: Path) -> None:
         raise ValueError(f"Checkout lock directory is not private: {path}.")
 
 
+def checkout_operation_lock(
+    directory: Path, *, guard_path: Callable[[Path], None]
+):
+    """Use the namespace lock with checkout-specific path and ownership checks."""
+
+    def prepare(path: Path) -> None:
+        guard_path(path)
+        prepare_checkout_namespace(path)
+
+    return namespace_lock(
+        directory, prepare_directory=prepare, guard_path=guard_path
+    )
+
+
 @contextmanager
 def namespace_lock(
     directory: Path,
@@ -85,8 +99,6 @@ def namespace_lock(
         if remaining <= 0:
             raise Timeout(str(path))
         try:
-            guard_path(directory)
-            guard_path(path.parent)
             prepare_directory(directory)
             prepare_directory(path.parent)
             directory_identity = _identity(directory.stat())

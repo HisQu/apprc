@@ -326,7 +326,10 @@ def mount_installation_group(
                 help="Expected installation revision for an update.",
             ),
             update_head: str | None = typer.Option(
-                None, "--apprc-update-head", hidden=True
+                None,
+                "--apprc-update-head",
+                hidden=True,
+                help="Expected checkout revision after environment synchronization.",
             ),
         ) -> None:
             if (

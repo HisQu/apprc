@@ -22,8 +22,8 @@ from apprc.distribution.runtime._process_waiter import (
 )
 from apprc.user_files.app_home.locations import assert_no_links
 from apprc.user_files.installation._namespace_lock import (
+    checkout_operation_lock as _checkout_operation_lock,
     namespace_lock,
-    prepare_checkout_namespace,
 )
 
 
@@ -75,11 +75,7 @@ def _git_value(git: str, cwd: Path, *args: str, env: Mapping[str, str]) -> str:
 def checkout_operation_lock(directory: Path):
     """Acquire the same stable namespace from the app and staged handoff."""
 
-    return namespace_lock(
-        directory,
-        prepare_directory=prepare_checkout_namespace,
-        guard_path=assert_no_links,
-    )
+    return _checkout_operation_lock(directory, guard_path=assert_no_links)
 
 
 def _check_revision(authority: Path, expected: str | None) -> None:

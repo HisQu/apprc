@@ -8,11 +8,11 @@ version = "0.0.0"
 description = "Repository-local example CLIs for AppRC integration workflows."
 requires-python = ">=3.12"
 dependencies = [
-    "apprc>=0.40.0b1,<0.41",
+    "apprc>=0.40.0rc1,<0.41",
 ]
 
 [project.optional-dependencies]
-desktop = ["apprc-gui>=0.40.0b1,<0.41"]
+desktop = ["apprc-gui>=0.40.0rc1,<0.41"]
 
 [project.scripts]
 apprc-process-env = "process_env.cli:main"

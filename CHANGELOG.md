@@ -46,7 +46,8 @@ This changelog follows Keep a Changelog 2.0.0 and Semantic Versioning 2.0.0.
 
 <br>
 
-[Unreleased]: https://github.com/HisQu/apprc/compare/v0.39.1rc2...HEAD
+[Unreleased]: https://github.com/HisQu/apprc/compare/v0.40.0rc1...HEAD
+[0.40.0]: https://github.com/HisQu/apprc/compare/v0.39.1...v0.40.0rc1
 [0.39.1]: https://github.com/HisQu/apprc/compare/v0.39.0...v0.39.1rc2
 [0.39.0]: https://github.com/HisQu/apprc/compare/v0.38.0...v0.39.0
 [0.38.0]: https://github.com/HisQu/apprc/compare/v0.37.0...v0.38.0
@@ -88,13 +89,6 @@ This changelog follows Keep a Changelog 2.0.0 and Semantic Versioning 2.0.0.
 
 ### ✨ Added
 
-- Offer a confirmed clean start when legacy appdata blocks an opted-in app's
-  first native Linux install. AppRC reports the exact backup, resumes interrupted
-  moves, and requires separate consent before removing generated files.
-- Register editable Regular and Preview from one checkout environment. Shared
-  updates refresh both registrations, and uninstall protects a checkout still
-  used by the other product.
-
 ### 🛠️ Changed
 
 ### 🗑️ Deprecated
@@ -107,9 +101,16 @@ This changelog follows Keep a Changelog 2.0.0 and Semantic Versioning 2.0.0.
 
 <br>
 
-## [0.40.0] - 2026-12-04 (b1)
+## [0.40.0] - 2026-12-08 (rc1)
 
 ### ✨ Added
+
+- Offer a confirmed clean start when legacy appdata blocks an opted-in app's
+  first native Linux install. AppRC reports the exact backup, resumes interrupted
+  moves, and requires separate consent before removing generated files.
+- Register editable Regular and Preview from one checkout environment. Shared
+  updates refresh both registrations, and uninstall protects a checkout still
+  used by the other product.
 
 - Applications can offer named uninstall retention choices. Interactive uninstall
   prompts for them, and repeatable `--keep ID` options select them for dry runs

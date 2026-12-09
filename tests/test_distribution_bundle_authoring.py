@@ -30,8 +30,10 @@ from apprc.distribution.frontends import (
 from apprc.distribution.metadata import read_distribution_spec
 from apprc.distribution.models import (
     GitHubReleaseSource,
+    _CLEAN_START_MAX_BYTES,
     decode_native_binding,
     encode_native_binding,
+    encode_clean_start_policy,
     read_native_bindings,
 )
 from apprc.distribution.project import PreparedProject
@@ -115,6 +117,39 @@ def test_sdk_archive_contains_exact_binding_snapshot_and_sdk_metadata(
         if alternate is not None:
             assert alternate.clean_start == spec.clean_start
         if clean_start:
+            minimal = CleanStartPolicy(
+                disposable_files=(DisposableInstallFile("x", "0" * 64),)
+            )
+            size = len(encode_clean_start_policy(minimal))
+            max_name = "x" * (_CLEAN_START_MAX_BYTES - size + 1)
+            at_limit = CleanStartPolicy(
+                disposable_files=(DisposableInstallFile(max_name, "0" * 64),)
+            )
+            limit_payload = encode_clean_start_policy(at_limit)
+            assert len(limit_payload) == _CLEAN_START_MAX_BYTES
+            maximum = BytesIO()
+            with ZipFile(maximum, "w") as archive:
+                archive.writestr("binding.json", sdk.read("binding.json"))
+                archive.writestr("clean-start.json", limit_payload)
+            with ZipFile(maximum) as archive:
+                assert read_native_bindings(archive)[0].clean_start == at_limit
+            oversized = CleanStartPolicy(
+                disposable_files=(
+                    DisposableInstallFile(max_name + "x", "0" * 64),
+                )
+            )
+            with pytest.raises(ValueError, match="too large"):
+                encode_clean_start_policy(oversized)
+            too_large = BytesIO()
+            with ZipFile(too_large, "w") as archive:
+                archive.writestr("binding.json", sdk.read("binding.json"))
+                archive.writestr("clean-start.json", limit_payload + b" ")
+            with (
+                ZipFile(too_large) as archive,
+                pytest.raises(ValueError, match="invalid clean-start"),
+            ):
+                read_native_bindings(archive)
+
             # Published inline-policy setups must remain readable.
             previous = BytesIO()
             with ZipFile(previous, "w") as archive:

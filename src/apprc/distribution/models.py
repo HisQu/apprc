@@ -276,10 +276,13 @@ def decode_native_binding(data: bytes) -> NativeBinding:
 
 def encode_clean_start_policy(policy: CleanStartPolicy) -> bytes:
     """Encode a setup's optional clean-start policy deterministically."""
-    return (
+    encoded = (
         json.dumps(_encode(policy), sort_keys=True, separators=(",", ":"))
         + "\n"
     ).encode()
+    if len(encoded) > _CLEAN_START_MAX_BYTES:
+        raise ValueError("Native setup clean-start policy is too large.")
+    return encoded
 
 
 def read_native_bindings(

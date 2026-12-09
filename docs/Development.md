@@ -578,6 +578,11 @@ registration show the legacy entries and private sibling backup before asking
 for consent. `app doctor` reports the same blocking entries without taking
 any action.
 
+Native setup archives carry the clean-start policy separately from the product
+bindings, so earlier managed updaters can inspect the bindings before running
+the new setup. The policy is part of the verified archive. Current readers
+also accept the earlier inline policy format.
+
 For a generated file whose exact bytes the app can identify, set
 `disposable-files` in that table to a mapping from its filename in the legacy
 parent to its lowercase SHA-256 digest. Use this only for files the app can

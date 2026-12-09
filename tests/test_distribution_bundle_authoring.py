@@ -8,6 +8,7 @@ import os
 import struct
 import subprocess
 import tarfile
+from dataclasses import replace
 from collections.abc import Sequence
 from io import BytesIO
 from pathlib import Path
@@ -16,13 +17,23 @@ from zipfile import ZipFile
 import pytest
 
 from apprc.distribution import native
-from apprc.definition.installation import InstallationError, ProjectSnapshot
+from apprc.definition.installation import (
+    CleanStartPolicy,
+    DisposableInstallFile,
+    InstallationError,
+    ProjectSnapshot,
+)
 from apprc.distribution.frontends import (
     _sdk_archive,
     _validate_prepared_project,
 )
 from apprc.distribution.metadata import read_distribution_spec
-from apprc.distribution.models import GitHubReleaseSource, decode_native_binding
+from apprc.distribution.models import (
+    GitHubReleaseSource,
+    decode_native_binding,
+    encode_native_binding,
+    read_native_bindings,
+)
 from apprc.distribution.project import PreparedProject
 from apprc.user_files.app_home.permissions import (
     _path_permissions_are_private,
@@ -40,11 +51,13 @@ from apprc.user_files.app_home.permissions import (
         (True, None, True),
     ],
 )
+@pytest.mark.parametrize("clean_start", [False, True])
 def test_sdk_archive_contains_exact_binding_snapshot_and_sdk_metadata(
     tmp_path: Path,
     preview_default: bool | None,
     short_alias: bool | None,
     regular_collision: bool,
+    clean_start: bool,
 ) -> None:
     project_path = tmp_path / "project.zip"
     project_entries = {
@@ -88,11 +101,75 @@ def test_sdk_archive_contains_exact_binding_snapshot_and_sdk_metadata(
             settings += f"short-alias = {str(short_alias).lower()}\n"
     (declaration / "pyproject.toml").write_text(settings, encoding="utf-8")
     spec = read_distribution_spec(declaration)
+    if clean_start:
+        spec = replace(spec, clean_start=CleanStartPolicy())
     source_setting = GitHubReleaseSource("fixture/project", False)
     sdk_bytes = _sdk_archive(spec, project, ("gui",), source_setting)
 
     with ZipFile(BytesIO(sdk_bytes)) as sdk:
         names = set(sdk.namelist())
+        assert ("clean-start.json" in names) is clean_start
+        assert "clean_start" not in json.loads(sdk.read("binding.json"))
+        regular, alternate = read_native_bindings(sdk)
+        assert regular.clean_start == spec.clean_start
+        if alternate is not None:
+            assert alternate.clean_start == spec.clean_start
+        if clean_start:
+            # Published inline-policy setups must remain readable.
+            previous = BytesIO()
+            with ZipFile(previous, "w") as archive:
+                archive.writestr("binding.json", encode_native_binding(regular))
+                if alternate is not None:
+                    archive.writestr(
+                        "preview-binding.json", encode_native_binding(alternate)
+                    )
+            with ZipFile(previous) as archive:
+                old_regular, old_preview = read_native_bindings(archive)
+            assert old_regular == regular
+            assert old_preview == alternate
+
+            invalid = BytesIO()
+            with ZipFile(invalid, "w") as archive:
+                archive.writestr("binding.json", sdk.read("binding.json"))
+                archive.writestr("clean-start.json", b'{"unexpected":true}')
+            with ZipFile(invalid) as archive, pytest.raises(InstallationError):
+                read_native_bindings(archive)
+
+            conflicting = BytesIO()
+            different = CleanStartPolicy(
+                disposable_files=(DisposableInstallFile("cache", "0" * 64),)
+            )
+            with ZipFile(conflicting, "w") as archive:
+                archive.writestr(
+                    "binding.json",
+                    encode_native_binding(
+                        replace(regular, clean_start=different)
+                    ),
+                )
+                archive.writestr(
+                    "clean-start.json", sdk.read("clean-start.json")
+                )
+            with (
+                ZipFile(conflicting) as archive,
+                pytest.raises(ValueError, match="policies differ"),
+            ):
+                read_native_bindings(archive)
+
+            duplicated = BytesIO()
+            with ZipFile(duplicated, "w") as archive:
+                archive.writestr("binding.json", sdk.read("binding.json"))
+                archive.writestr(
+                    "clean-start.json", sdk.read("clean-start.json")
+                )
+                with pytest.warns(UserWarning, match="Duplicate name"):
+                    archive.writestr(
+                        "clean-start.json", sdk.read("clean-start.json")
+                    )
+            with (
+                ZipFile(duplicated) as archive,
+                pytest.raises(ValueError, match="invalid clean-start"),
+            ):
+                read_native_bindings(archive)
         metadata_names = {
             name for name in names if name.endswith(".dist-info/METADATA")
         }

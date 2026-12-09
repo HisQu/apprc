@@ -97,6 +97,9 @@ This changelog follows Keep a Changelog 2.0.0 and Semantic Versioning 2.0.0.
 
 ### 🐛 Fixed
 
+- Keep native setup bindings readable by earlier managed updaters when an
+  application enables first-install clean-start recovery.
+
 ### 🔒 Security
 
 <br>

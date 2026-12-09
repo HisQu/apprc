@@ -29,11 +29,13 @@ from apprc.distribution.models import (
     GitHubReleaseSource,
     DistributionSpec,
     NativeBinding,
+    _CLEAN_START_MEMBER,
     _PREVIEW_ALIAS_MEMBER,
     _PREVIEW_ALIAS_POLICY,
     _PREVIEW_DEFAULT_MEMBER,
     _PREVIEW_DEFAULT_POLICY,
     encode_native_binding,
+    encode_clean_start_policy,
     preview_alias_name,
 )
 from apprc.distribution.native import (
@@ -245,6 +247,11 @@ def _sdk_archive(
         raise ValueError(
             "Prepared project archive digest changed before SDK packaging."
         )
+    if binding.clean_start is not None:
+        entries[_CLEAN_START_MEMBER] = encode_clean_start_policy(
+            binding.clean_start
+        )
+    binding = replace(binding, clean_start=None)
     entries["binding.json"] = encode_native_binding(binding)
     preview = spec.metadata.preview
     if preview is not None:

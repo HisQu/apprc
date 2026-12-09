@@ -24,6 +24,8 @@ _PREVIEW_DEFAULT_MEMBER = "preview-default"
 _PREVIEW_DEFAULT_POLICY = b"beta-rc\n"
 _PREVIEW_ALIAS_MEMBER = "preview-short-alias"
 _PREVIEW_ALIAS_POLICY = b"enabled\n"
+_CLEAN_START_MEMBER = "clean-start.json"
+_CLEAN_START_MAX_BYTES = 65536
 
 
 def preview_alias_name(
@@ -272,14 +274,50 @@ def decode_native_binding(data: bytes) -> NativeBinding:
     return cast(NativeBinding, _decode(binding, NativeBinding, "binding"))
 
 
+def encode_clean_start_policy(policy: CleanStartPolicy) -> bytes:
+    """Encode a setup's optional clean-start policy deterministically."""
+    encoded = (
+        json.dumps(_encode(policy), sort_keys=True, separators=(",", ":"))
+        + "\n"
+    ).encode()
+    if len(encoded) > _CLEAN_START_MAX_BYTES:
+        raise ValueError("Native setup clean-start policy is too large.")
+    return encoded
+
+
 def read_native_bindings(
     archive: ZipFile,
 ) -> tuple[NativeBinding, NativeBinding | None]:
     """Read the regular binding and validate the optional alternate identity."""
     regular = decode_native_binding(archive.read("binding.json"))
-    if "preview-binding.json" not in archive.namelist():
+    preview = (
+        decode_native_binding(archive.read("preview-binding.json"))
+        if "preview-binding.json" in archive.namelist()
+        else None
+    )
+    entries = [
+        item
+        for item in archive.infolist()
+        if item.filename == _CLEAN_START_MEMBER
+    ]
+    if entries:
+        if len(entries) != 1 or entries[0].file_size > _CLEAN_START_MAX_BYTES:
+            raise ValueError("Native setup has an invalid clean-start policy.")
+        raw = json.loads(archive.read(entries[0]), object_pairs_hook=_pairs)
+        policy = cast(
+            CleanStartPolicy, _decode(raw, CleanStartPolicy, "clean_start")
+        )
+        for binding in (regular, preview):
+            if binding is not None and binding.clean_start not in (
+                None,
+                policy,
+            ):
+                raise ValueError("Native setup clean-start policies differ.")
+        regular = replace(regular, clean_start=policy)
+        if preview is not None:
+            preview = replace(preview, clean_start=policy)
+    if preview is None:
         return regular, None
-    preview = decode_native_binding(archive.read("preview-binding.json"))
     if (
         preview.identity.app_id.casefold() == regular.identity.app_id.casefold()
         or preview.identity.distribution != regular.identity.distribution

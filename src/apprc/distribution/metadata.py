@@ -263,8 +263,12 @@ def read_project_metadata(project_root: Path) -> ProjectMetadata:
         "workspaces",
         "workspace-registry",
     }
-    if set(settings) - allowed:
-        raise ValueError("Unknown tool.apprc.distribution setting.")
+    if unknown := sorted(set(settings) - allowed):
+        raise ValueError(
+            "Unknown tool.apprc.distribution setting: "
+            + ", ".join(unknown)
+            + ". See References: Distribution project settings."
+        )
     string_keys = allowed - {
         "icons",
         "hooks",

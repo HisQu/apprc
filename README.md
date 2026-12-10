@@ -181,6 +181,7 @@ The SDK requires Python 3.12 or newer.
 | Configuration and management APIs | `python -m pip install apprc-core` | Typed settings and noninteractive path and maintenance APIs. |
 | Terminal commands and settings editing | `python -m pip install apprc` | The core, Typer integration, prompts, and the Textual editor. |
 | An embedded browser settings editor | `python -m pip install apprc-gui` | The core and the Gradio editor. |
+| Native setup executables for your app | `python -m pip install "apprc-core[distribution]"` | The core and the distribution authoring APIs, for the authoring environment only. |
 
 Choose paths, saved preferences, workspaces, and managed distribution separately.
 A settings-only application needs no managed files; a cache-only application
@@ -426,6 +427,9 @@ To add distribution to an existing application:
    [native application declarations](docs/Development.md#native-application-frontends).
 2. Compose the public [snapshot and native distribution builders](docs/References.md#distribution-generation)
    in your application's authored build module, and register its authoring backend.
+   The [distributable demo](docs/EXAMPLES.md#distributable-application) is a
+   complete project to copy, and [Build a Linux setup executable](docs/How-To-User-Guides.md#build-a-linux-setup-executable)
+   walks through it.
 3. Prepare the [native setup toolchain](docs/Development.md#native-setup-toolchain)
    and commit the source and lockfile you want to distribute.
 4. Build and check the setup for the chosen targets.

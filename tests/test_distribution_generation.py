@@ -62,6 +62,36 @@ def test_project_metadata_keeps_app_distribution_and_import_identity_distinct(
     assert metadata.runtime_python_requirement == ">=3.12,==3.13.*"
 
 
+def test_unknown_distribution_setting_is_named(tmp_path: Path) -> None:
+    _write_project(
+        tmp_path,
+        settings="[tool.apprc.distribution]\ncommand = 'fixture-command'\n",
+    )
+    with pytest.raises(ValueError, match="setting: command\\."):
+        read_project_metadata(tmp_path)
+
+
+def test_distributable_example_matches_its_apprc_declaration() -> None:
+    """The documented example keeps its pyproject capabilities in step."""
+    import importlib.util
+
+    root = Path(__file__).resolve().parents[1] / "examples" / "distributed_app"
+    module_spec = importlib.util.spec_from_file_location(
+        "apprc_demo_config_under_test",
+        root / "src" / "apprc_demo" / "config.py",
+    )
+    assert module_spec is not None and module_spec.loader is not None
+    module = importlib.util.module_from_spec(module_spec)
+    module_spec.loader.exec_module(module)
+
+    spec = read_distribution_spec(root)
+
+    assert spec.capabilities == inspect_capabilities(module.MyRC)
+    assert spec.bootstrap_env_prefix == module.MyRC.schema.bootstrap_env_prefix
+    assert spec.metadata.command_name == module.MyRC.schema.command_name
+    assert spec.metadata.identity.app_id == module.MyRC.schema.app_id
+
+
 def test_install_next_step_must_be_text(tmp_path: Path) -> None:
     _write_project(
         tmp_path,

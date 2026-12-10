@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 from collections.abc import Callable, Sequence
 from pathlib import Path
 import pytest
@@ -1088,11 +1089,15 @@ def test_uninstall_activity_warning_is_advisory(
         assert reminder not in result.stderr
     if mode == "unknown":
         assert not marker.exists()
+    started = "Uninstall started."
     if mode in {"preview", "unattended"}:
         start.assert_not_called()
+        assert started not in result.stderr
     else:
         start.assert_called_once()
         handoff.signal_exit.assert_called_once()
+        # > A Windows result window reports instead of the caller's terminal.
+        assert (started in result.stderr) is (os.name != "nt" or mode == "yes")
 
 
 @pytest.mark.parametrize("keep_config", [False, True])

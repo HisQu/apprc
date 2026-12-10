@@ -280,7 +280,12 @@ class ConfigManager:
         if requested is not None:
             if requested not in scopes:
                 raise ValueError(
-                    f"Scope {requested!r} is unavailable. Initialize user overrides or select a workspace."
+                    f"Scope {requested!r} is unavailable. "
+                    + (
+                        "Run config setup to initialize user overrides."
+                        if requested == "user"
+                        else "Select a workspace first."
+                    )
                 )
             return requested
         if len(scopes) == 1:

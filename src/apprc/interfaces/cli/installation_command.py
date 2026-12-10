@@ -947,6 +947,15 @@ def mount_installation_group(
                     manager_executable=command_context._native_manager_executable,
                 )
                 handoff.wait_ready()
+                if not result_window and not json_output:
+                    # > Removal runs after this process exits, so the real run
+                    #   would otherwise print only the preview above.
+                    cli_line(
+                        ctx,
+                        "Uninstall started. Removal finishes after this command "
+                        'exits and reports "Uninstall completed."',
+                        error=True,
+                    )
                 if result_window and not json_output:
                     typer.echo(
                         "Uninstall results will appear in a separate window."

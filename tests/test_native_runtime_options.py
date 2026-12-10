@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from dataclasses import replace
 from pathlib import Path
@@ -160,6 +161,82 @@ def test_managed_install_delegate_honors_click_color(
     for code in (32, 35, 36):
         assert (f"\x1b[{code}m" in result.output) is expected
     assert "managed installation complete" in result.output
+
+
+@pytest.mark.parametrize("with_preview", [False, True])
+def test_setup_help_lists_setup_options(
+    tmp_path, monkeypatch, capsys, with_preview
+):
+    from apprc.distribution.runtime import _manager
+
+    regular, _ = _native_install_case(tmp_path)
+    preview = (
+        replace(
+            regular,
+            identity=replace(
+                regular.identity,
+                app_id="example-preview",
+                commands=("example-preview",),
+            ),
+            command_name="example-preview",
+            bootstrap_env_prefix="EXAMPLE_PREVIEW",
+        )
+        if with_preview
+        else None
+    )
+    setup = tmp_path / "example-setup"
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    for key in ("XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_STATE_HOME"):
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setenv("PYAPP", str(setup))
+    monkeypatch.setattr(sys, "argv", [str(setup), "--help"])
+    monkeypatch.setattr(
+        _manager,
+        "_read_products",
+        lambda: (regular, preview, None, False, False),
+    )
+
+    assert _manager.main() == 0
+
+    output = capsys.readouterr().out
+    assert output.index("Native setup options:") < output.index("Usage:")
+    assert "--command-directory DIR" in output
+    assert ("--preview" in output) is with_preview
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX termination signals")
+def test_forwarded_runtime_receives_termination_signals(tmp_path):
+    """Stopping the installed command must not orphan the application."""
+    import signal
+    import subprocess
+
+    from apprc.distribution.runtime import _manager
+
+    marker = tmp_path / "terminated"
+    script = (
+        "import pathlib, signal, sys, time\n"
+        f"marker = pathlib.Path({str(marker)!r})\n"
+        "def stop(signum, _frame):\n"
+        "    marker.write_text(str(signum))\n"
+        "    sys.exit(0)\n"
+        "signal.signal(signal.SIGTERM, stop)\n"
+        "print('ready', flush=True)\n"
+        "time.sleep(30)\n"
+    )
+    previous = signal.getsignal(signal.SIGTERM)
+    with (
+        subprocess.Popen(
+            [sys.executable, "-c", script], stdout=subprocess.PIPE
+        ) as process,
+        _manager._forwarded_termination_signals(process),
+    ):
+        assert process.stdout is not None
+        assert process.stdout.readline() == b"ready\n"
+        os.kill(os.getpid(), signal.SIGTERM)
+        assert process.wait(timeout=10) == 0
+
+    assert marker.read_text() == str(int(signal.SIGTERM))
+    assert signal.getsignal(signal.SIGTERM) is previous
 
 
 @pytest.mark.parametrize(

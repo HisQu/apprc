@@ -98,6 +98,11 @@ This changelog follows Keep a Changelog 2.0.0 and Semantic Versioning 2.0.0.
 - Name the rejected keys when `[tool.apprc.distribution]` contains an unknown
   setting.
 
+- Report `config set` value errors against `KEY / VALUE`, and name the
+  application's `config setup` command when the user scope is missing.
+
+- Report that a real `app uninstall` finishes removal after the command exits.
+
 ### 🗑️ Deprecated
 
 ### 🔥 Removed
@@ -107,15 +112,12 @@ This changelog follows Keep a Changelog 2.0.0 and Semantic Versioning 2.0.0.
 - Keep native setup bindings readable by earlier managed updaters when an
   application enables first-install clean-start recovery.
 
-- Stopping an installed command with SIGTERM or SIGHUP now also stops the
-  application process it started, instead of leaving a server running.
+- Relay SIGTERM and SIGHUP from an installed command to the application process
+  it started, so stopping the command no longer leaves a server running, and
+  report a signal-stopped run with the shell exit status, such as 143.
 
-- Setup `--help` lists the setup options such as `--yes` and
-  `--command-directory` for every setup, not only for setups with a Preview.
-
-- `config set` reports value errors against `KEY / VALUE` and tells users to
-  run `config setup` when the user scope is missing. A real `app uninstall`
-  states that removal finishes after the command exits.
+- List the setup options such as `--yes` and `--command-directory` in setup
+  `--help` for every setup, not only for setups with a Preview.
 
 ### 🔒 Security
 

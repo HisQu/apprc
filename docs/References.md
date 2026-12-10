@@ -357,7 +357,7 @@ product that setup installs and must match the `AppRC(...)` declaration that
 | `display-name` | string | `project.name` | Name shown by setup, uninstall and Windows Installed apps. |
 | `import-package` | string | the package of `project.scripts` | Application import package. Required when scripts name several packages. |
 | `apprc-reference` | string | none | `module:object` of the application's `AppRC`. |
-| `bootstrap-env-prefix` | string | `"APPRC"` | Prefix of `<PREFIX>_ROOT`, `<PREFIX>_LAYOUT` and the workspace selector. Set it to the prefix of the `AppRC` declaration, which defaults to its `app_id`. |
+| `bootstrap-env-prefix` | string | `"APPRC"` | Prefix of `<PREFIX>_ROOT`, `<PREFIX>_LAYOUT` and the workspace selector. Set it to the prefix of the `AppRC` declaration, which AppRC derives from its `app_id`, such as `APPRC_DEMO` for `apprc-demo`. |
 | `config`, `appdata`, `cache`, `state` | boolean | `false` | Enabled `Paths` categories. |
 | `user-dotenv` | boolean | `false` | The declaration uses `UserDotenv()`. |
 | `workspaces`, `workspace-registry` | boolean | `false` | The declaration uses `Workspaces()` and its registry. |

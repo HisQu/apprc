@@ -1036,9 +1036,10 @@ uv run --locked apprc-demo dist build -t
 uv run --locked apprc-demo dist check -t
 ```
 
-`dist/` now holds `apprc-demo-setup-linux-x86_64` and `SHA256SUMS`;
-intermediates stay in `.cache/apprc/`. The example's `.gitignore` keeps both
-directories out of the next snapshot. Builds use the committed tree, so commit
+`dist/` now holds `apprc-demo-setup-linux-x86_64` and `SHA256SUMS`. The
+backend builds in a temporary directory under `.cache/apprc/` and removes it
+afterwards; the example's `.gitignore` keeps both directories out of the next
+snapshot. Builds use the committed tree, so commit
 changes before rebuilding.
 
 Run the setup the way a recipient would. `--command-directory` publishes the
@@ -1059,10 +1060,12 @@ Ctrl+C. Continue with [updating](#update-an-application) and
 
 Use the same authored project snapshot and backend as
 [for Linux](#build-a-linux-setup-executable). Set up the Windows row of the
-[native setup toolchain](Development.md#native-setup-toolchain), then run
-`uv run --locked <app> dist build` without `-t` to build both platforms. The
-ignored `dist/` contains Windows and Linux setup executables plus
-`SHA256SUMS`; intermediates stay in `.cache/apprc/`. The Windows setup
+[native setup toolchain](Development.md#native-setup-toolchain). On Linux or
+WSL, run `uv run --locked <app> dist build` without `-t` to build both
+platforms. On Windows, `dist build -t` builds only the Windows setup. The
+ignored `dist/` contains the setup executables plus `SHA256SUMS`;
+the example backend removes its intermediates from `.cache/apprc/`. The
+Windows setup
 installs the same stable native command used for diagnosis, repair and
 uninstall.
 

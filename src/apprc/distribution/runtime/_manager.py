@@ -714,15 +714,29 @@ def _forwarded_termination_signals(
         with contextlib.suppress(ProcessLookupError):
             process.send_signal(signum)
 
-    previous = {
-        signum: signal.signal(signum, relay)
-        for signum in (signal.SIGTERM, signal.SIGHUP)
-    }
+    previous: dict[int, Callable[..., object] | int | None] = {}
     try:
+        for signum in (signal.SIGTERM, signal.SIGHUP):
+            # > Keep an inherited ignore, such as under nohup.
+            if signal.getsignal(signum) is signal.SIG_IGN:
+                continue
+            previous[signum] = signal.signal(signum, relay)
         yield
     finally:
         for signum, handler in previous.items():
-            signal.signal(signum, handler)
+            # > None marks a handler installed outside Python.
+            signal.signal(
+                signum, signal.SIG_DFL if handler is None else handler
+            )
+
+
+def _exit_status(returncode: int) -> int:
+    """Report a signal-terminated runtime the way a POSIX shell does.
+
+    :param returncode: ``Popen.returncode``; negative when a signal ended it.
+    :return: ``128 + signal`` for a signal, otherwise the return code.
+    """
+    return 128 - returncode if returncode < 0 else returncode
 
 
 def _forward(
@@ -797,12 +811,12 @@ def _forward(
             _forwarded_termination_signals(process),
         ):
             try:
-                return process.wait()
+                return _exit_status(process.wait())
             except KeyboardInterrupt:
                 # > Ctrl+C also reaches the foreground child. Give it time to
                 #   finish cleanup before releasing the runtime lease.
                 try:
-                    return process.wait(timeout=10)
+                    return _exit_status(process.wait(timeout=10))
                 except (KeyboardInterrupt, subprocess.TimeoutExpired):
                     process.kill()
                     process.wait()
@@ -1139,7 +1153,8 @@ def main() -> int:
         while argv and argv[0] in setup_flags:
             smoke = argv.pop(0) in {"-s", "--smoke"} or smoke
 
-    if not owned and argv in (["--help"], ["-h"]):
+    setup_help = not owned and argv in (["--help"], ["-h"])
+    if setup_help:
         _print_setup_help(
             preview_available=preview is not None,
             preview_default=preview_default,
@@ -1218,9 +1233,12 @@ def main() -> int:
             )
             return 2
 
-    direct_setup = explicit_preview or (
-        group_args is None
-        and (not argv or argv[0] not in {"--help", "-h", "--version"})
+    direct_setup = not setup_help and (
+        explicit_preview
+        or (
+            group_args is None
+            and (not argv or argv[0] not in {"--help", "-h", "--version"})
+        )
     )
     if not owned and (direct_setup or (group_args or [])[:1] == ["install"]):
         if preview is not None and (

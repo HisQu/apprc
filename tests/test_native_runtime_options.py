@@ -163,9 +163,12 @@ def test_managed_install_delegate_honors_click_color(
     assert "managed installation complete" in result.output
 
 
-@pytest.mark.parametrize("with_preview", [False, True])
+@pytest.mark.parametrize(
+    ("with_preview", "arguments"),
+    [(False, ["--help"]), (True, ["--help"]), (True, ["-p", "--help"])],
+)
 def test_setup_help_lists_setup_options(
-    tmp_path, monkeypatch, capsys, with_preview
+    tmp_path, monkeypatch, capsys, with_preview, arguments
 ):
     from apprc.distribution.runtime import _manager
 
@@ -189,12 +192,17 @@ def test_setup_help_lists_setup_options(
     for key in ("XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_STATE_HOME"):
         monkeypatch.delenv(key, raising=False)
     monkeypatch.setenv("PYAPP", str(setup))
-    monkeypatch.setattr(sys, "argv", [str(setup), "--help"])
+    monkeypatch.setattr(sys, "argv", [str(setup), *arguments])
     monkeypatch.setattr(
         _manager,
         "_read_products",
         lambda: (regular, preview, None, False, False),
     )
+
+    def install(*_args, **_kwargs):
+        raise AssertionError("help must not install")
+
+    monkeypatch.setattr(_manager, "_install", install)
 
     assert _manager.main() == 0
 
@@ -237,6 +245,35 @@ def test_forwarded_runtime_receives_termination_signals(tmp_path):
 
     assert marker.read_text() == str(int(signal.SIGTERM))
     assert signal.getsignal(signal.SIGTERM) is previous
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX termination signals")
+def test_signal_relay_keeps_an_inherited_ignore():
+    """A command started under nohup keeps ignoring SIGHUP."""
+    import signal
+    import subprocess
+
+    from apprc.distribution.runtime import _manager
+
+    previous = signal.signal(signal.SIGHUP, signal.SIG_IGN)
+    try:
+        with (
+            subprocess.Popen([sys.executable, "-c", "pass"]) as process,
+            _manager._forwarded_termination_signals(process),
+        ):
+            assert signal.getsignal(signal.SIGHUP) is signal.SIG_IGN
+            assert signal.getsignal(signal.SIGTERM) is not signal.SIG_IGN
+        assert signal.getsignal(signal.SIGHUP) is signal.SIG_IGN
+    finally:
+        signal.signal(signal.SIGHUP, previous)
+
+
+@pytest.mark.parametrize(("returncode", "status"), [(0, 0), (3, 3), (-15, 143)])
+def test_forwarded_exit_status_follows_shell_convention(returncode, status):
+    """A runtime ended by SIGTERM reports 143, not a wrapped negative code."""
+    from apprc.distribution.runtime import _manager
+
+    assert _manager._exit_status(returncode) == status
 
 
 @pytest.mark.parametrize(

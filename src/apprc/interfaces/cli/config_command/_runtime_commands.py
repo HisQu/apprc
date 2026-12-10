@@ -192,7 +192,11 @@ class RuntimeConfigCommands(ConfigCommandBase):
         try:
             resolved_scope = manager.resolve_write_scope(scope)
         except ValueError as exc:
-            raise typer.BadParameter(str(exc), param_hint="--scope") from exc
+            message = str(exc)
+            if scope == "user" and self.apprc.schema.uses_user_dotenv():
+                # > Name the mounted command; the config group is configurable.
+                message += f" Run `{self.config_command_text('setup')}`."
+            raise typer.BadParameter(message, param_hint="--scope") from exc
         try:
             plan = manager.plan_update(key, value, scope=resolved_scope)
         except ValueError as exc:

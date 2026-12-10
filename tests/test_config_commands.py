@@ -106,7 +106,7 @@ def test_config_set_errors_name_the_argument_to_fix(tmp_path: Path) -> None:
 
     assert before_setup.exit_code == 2
     assert "Invalid value for --scope" in before_setup.output
-    assert "Run config setup" in before_setup.output
+    assert "Run `set_errors config setup`." in before_setup.output
     assert setup.exit_code == 0, setup.output
     assert bad_value.exit_code == 2
     assert "Invalid value for KEY / VALUE" in bad_value.output

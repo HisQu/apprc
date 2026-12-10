@@ -279,13 +279,14 @@ class ConfigManager:
         scopes = self.writable_scopes()
         if requested is not None:
             if requested not in scopes:
+                if requested == "user" and self.schema.uses_user_dotenv():
+                    reason = "User overrides are not initialized."
+                elif requested == "workspace" and self.schema.uses_workspaces():
+                    reason = "Select an existing workspace first."
+                else:
+                    reason = "Choose an enabled user or workspace layer."
                 raise ValueError(
-                    f"Scope {requested!r} is unavailable. "
-                    + (
-                        "Run config setup to initialize user overrides."
-                        if requested == "user"
-                        else "Select a workspace first."
-                    )
+                    f"Scope {requested!r} is unavailable. {reason}"
                 )
             return requested
         if len(scopes) == 1:

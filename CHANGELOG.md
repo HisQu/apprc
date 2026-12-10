@@ -89,7 +89,14 @@ This changelog follows Keep a Changelog 2.0.0 and Semantic Versioning 2.0.0.
 
 ### ✨ Added
 
+- Add a distributable example application with a copyable distribution
+  backend, a How-To guide for building a Linux setup executable, and a
+  reference of every `[tool.apprc.distribution]` key with its default.
+
 ### 🛠️ Changed
+
+- Name the rejected keys when `[tool.apprc.distribution]` contains an unknown
+  setting.
 
 ### 🗑️ Deprecated
 
@@ -99,6 +106,16 @@ This changelog follows Keep a Changelog 2.0.0 and Semantic Versioning 2.0.0.
 
 - Keep native setup bindings readable by earlier managed updaters when an
   application enables first-install clean-start recovery.
+
+- Stopping an installed command with SIGTERM or SIGHUP now also stops the
+  application process it started, instead of leaving a server running.
+
+- Setup `--help` lists the setup options such as `--yes` and
+  `--command-directory` for every setup, not only for setups with a Preview.
+
+- `config set` reports value errors against `KEY / VALUE` and tells users to
+  run `config setup` when the user scope is missing. A real `app uninstall`
+  states that removal finishes after the command exits.
 
 ### 🔒 Security
 

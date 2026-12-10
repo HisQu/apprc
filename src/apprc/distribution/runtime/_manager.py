@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import importlib
 import io
@@ -9,10 +10,11 @@ import os
 import subprocess
 import sys
 import tempfile
+import threading
 import tomllib
 import zipfile
 from pathlib import Path, PurePosixPath
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from typing import cast
 from uuid import UUID, uuid4
 from apprc.definition.installation import (
@@ -686,6 +688,57 @@ def _owned_manager_invocation(
     return False
 
 
+@contextlib.contextmanager
+def _forwarded_termination_signals(
+    process: subprocess.Popen[str] | subprocess.Popen[bytes],
+) -> Iterator[None]:
+    """Relay POSIX termination signals so the forwarded runtime is not orphaned.
+
+    A signal sent to the installed command reaches this manager, not the
+    application process it started. Relaying it lets the application shut
+    down before the manager releases the runtime lease and returns its exit
+    code. Windows has no equivalent signals; its console events already reach
+    the whole process group.
+
+    :param process: Forwarded application process that receives the signals.
+    """
+    if (
+        os.name == "nt"
+        or threading.current_thread() is not threading.main_thread()
+    ):
+        yield
+        return
+    import signal
+
+    def relay(signum: int, _frame: object) -> None:
+        with contextlib.suppress(ProcessLookupError):
+            process.send_signal(signum)
+
+    previous: dict[int, Callable[..., object] | int | None] = {}
+    try:
+        for signum in (signal.SIGTERM, signal.SIGHUP):
+            # > Keep an inherited ignore, such as under nohup.
+            if signal.getsignal(signum) is signal.SIG_IGN:
+                continue
+            previous[signum] = signal.signal(signum, relay)
+        yield
+    finally:
+        for signum, handler in previous.items():
+            # > None marks a handler installed outside Python.
+            signal.signal(
+                signum, signal.SIG_DFL if handler is None else handler
+            )
+
+
+def _exit_status(returncode: int) -> int:
+    """Report a signal-terminated runtime the way a POSIX shell does.
+
+    :param returncode: ``Popen.returncode``; negative when a signal ended it.
+    :return: ``128 + signal`` for a signal, otherwise the return code.
+    """
+    return 128 - returncode if returncode < 0 else returncode
+
+
 def _forward(
     binding: NativeBinding,
     manager: InstallationManager,
@@ -749,18 +802,21 @@ def _forward(
             else:
                 environment.pop("_APPRC_RUNTIME_LEASE_HANDLE", None)
                 spawn_options = {}
-        with subprocess.Popen(
-            [str(command), *args],
-            env=environment,
-            **spawn_options,
-        ) as process:
+        with (
+            subprocess.Popen(
+                [str(command), *args],
+                env=environment,
+                **spawn_options,
+            ) as process,
+            _forwarded_termination_signals(process),
+        ):
             try:
-                return process.wait()
+                return _exit_status(process.wait())
             except KeyboardInterrupt:
                 # > Ctrl+C also reaches the foreground child. Give it time to
                 #   finish cleanup before releasing the runtime lease.
                 try:
-                    return process.wait(timeout=10)
+                    return _exit_status(process.wait(timeout=10))
                 except (KeyboardInterrupt, subprocess.TimeoutExpired):
                     process.kill()
                     process.wait()
@@ -950,6 +1006,44 @@ def _standalone_preview_default(
     return prerelease is not None and prerelease[0] in {"b", "rc"}
 
 
+def _print_setup_help(
+    *, preview_available: bool, preview_default: bool
+) -> None:
+    """Show the options a recipient can pass to setup before the app's own help.
+
+    :param preview_available: Whether the setup declares a Preview product.
+    :param preview_default: Whether this beta or RC setup targets Preview.
+    """
+    print("Native setup options:")
+    print(
+        "  -y, --yes                    Install without confirmation prompts."
+    )
+    print(
+        "      --command-directory DIR  Publish the command in DIR, an existing"
+        " directory on PATH."
+    )
+    print("      --desktop                Create a desktop shortcut.")
+    if os.name == "nt":
+        print("      --start-menu             Create a Start menu shortcut.")
+    print(
+        "      --skip-setup             Skip the optional configuration offer"
+        " after installing."
+    )
+    if preview_available:
+        print("  -p, --preview                Install or update the preview.")
+        print(
+            "      --regular                Install or update the regular product."
+        )
+        if preview_default:
+            print("  Beta and RC setup defaults to Preview.")
+        print(
+            "  -s, --smoke                  Install, check, and uninstall a fresh"
+            " preview."
+        )
+    print()
+    print("Commands available after installation:")
+
+
 def main() -> int:
     """Dispatch manager-only handoff before loading product/application code."""
     argv = list(sys.argv[1:])
@@ -1059,14 +1153,12 @@ def main() -> int:
         while argv and argv[0] in setup_flags:
             smoke = argv.pop(0) in {"-s", "--smoke"} or smoke
 
-    if not owned and preview is not None and argv in (["--help"], ["-h"]):
-        print("Native setup options:")
-        print("  -p, --preview  Install or update the preview.")
-        print("      --regular  Install or update the regular product.")
-        if preview_default:
-            print("  Beta and RC setup defaults to Preview.")
-        print("  -s, --smoke    Install, check, and uninstall a fresh preview.")
-        print()
+    setup_help = not owned and argv in (["--help"], ["-h"])
+    if setup_help:
+        _print_setup_help(
+            preview_available=preview is not None,
+            preview_default=preview_default,
+        )
     group = binding.maintenance_group_name
     core_actions = {
         "doctor",
@@ -1141,9 +1233,12 @@ def main() -> int:
             )
             return 2
 
-    direct_setup = explicit_preview or (
-        group_args is None
-        and (not argv or argv[0] not in {"--help", "-h", "--version"})
+    direct_setup = not setup_help and (
+        explicit_preview
+        or (
+            group_args is None
+            and (not argv or argv[0] not in {"--help", "-h", "--version"})
+        )
     )
     if not owned and (direct_setup or (group_args or [])[:1] == ["install"]):
         if preview is not None and (

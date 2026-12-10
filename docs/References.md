@@ -301,9 +301,10 @@ with the project before building. An omitted platform uses its default icon.
 | API | Result / contract |
 | --- | --- |
 | `read_project_metadata(project_root)` | Packaging, import, app and console-command identities remain distinct. |
+| `read_distribution_spec(project_root)` | `DistributionSpec` from `pyproject.toml`: project metadata plus the [distribution project settings](#distribution-project-settings). Requires `project.scripts`. |
 | `inspect_capabilities(apprc)` | Declared filesystem capabilities without resolving business settings. |
-| `build_project_snapshot(spec, *, revision, destination, prepare=None)` | `PreparedProject(archive, source)` from one committed Git tree and optional authored preparation of its private staging copy. |
-| `build_native_distribution(spec, project, *, uv, workspace, targets=..., extras=(), environment=None)` | Native setup artifacts and their checksum file. A configured build also emits the two OLI scripts. |
+| `build_project_snapshot(spec, *, revision, destination, prepare=None)` | `PreparedProject(archive, source)` from one committed Git tree and optional authored preparation of its private staging copy. `destination` must not exist. |
+| `build_native_distribution(spec, project, *, uv, workspace, targets=..., extras=(), environment=None)` | Native setup artifacts and their checksum file. A configured build also emits the two OLI scripts. `uv` is an absolute executable path; `workspace` must not exist. |
 | `check_native_distribution(root, *, app_id, targets, revision)` | Check the integrity of the published set and the completeness and committed revision of the requested targets. Returns the verified setup paths in target order. |
 | `NativeFrontendBuilder.build(*, target, destination, runtime_archive, entrypoint)` | Compile the verified ordinary-module archive without executing the produced binary. |
 
@@ -334,6 +335,43 @@ setups. Managed installations and regular wheel installs do not mount `dist`.
 In an opted-in checkout with installation management, `app install` uses a
 verified current-platform setup and can offer to build a missing or stale one.
 An explicit `installer_entrypoint` continues to take precedence.
+
+The authoring APIs need the `apprc-core[distribution]` extra in the authoring
+environment, for example in a `dev` dependency group. Recipients do not need it.
+The [distributable demo](EXAMPLES.md#distributable-application) contains a
+complete backend.
+
+### Distribution project settings
+
+`read_project_metadata()` and `read_distribution_spec()` accept only these keys
+under `[tool.apprc.distribution]`. Any other key fails with an
+`Unknown tool.apprc.distribution setting` error that names it. Capability keys describe the
+product that setup installs and must match the `AppRC(...)` declaration that
+`apprc-reference` names.
+
+| Key | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `command-name` | string | none | Primary console command from `project.scripts`. Declare it for native builds. |
+| `runtime-python` | string | none | CPython minor for the managed runtime, such as `"3.13"`. Must satisfy `requires-python`. |
+| `app-id` | string | normalized `project.name` | Installation identity and resource directory name. |
+| `display-name` | string | `project.name` | Name shown by setup, uninstall and Windows Installed apps. |
+| `import-package` | string | the package of `project.scripts` | Application import package. Required when scripts name several packages. |
+| `apprc-reference` | string | none | `module:object` of the application's `AppRC`. |
+| `bootstrap-env-prefix` | string | `"APPRC"` | Prefix of `<PREFIX>_ROOT`, `<PREFIX>_LAYOUT` and the workspace selector. Set it to the prefix of the `AppRC` declaration, which AppRC derives from its `app_id`, such as `APPRC_DEMO` for `apprc-demo`. |
+| `config`, `appdata`, `cache`, `state` | boolean | `false` | Enabled `Paths` categories. |
+| `user-dotenv` | boolean | `false` | The declaration uses `UserDotenv()`. |
+| `workspaces`, `workspace-registry` | boolean | `false` | The declaration uses `Workspaces()` and its registry. |
+| `maintenance-group-name` | string | `"app"` | Name of the mounted maintenance group. |
+| `config-group-name` | string | `"config"` | Name of the mounted configuration group used by setup's offer. |
+| `launch-enabled` | boolean | `false` | Shortcuts pass `launch` to open the Textual launcher. |
+| `install-next-step` | string | none | Text shown after a successful managed install or update. |
+| `project-path` | string | `"."` | Project directory within the repository. |
+| `distribution-path` | string | `src/<package>_distr` | Location of the author-only distribution package. |
+| `icons` | table | none | Per-platform icon paths, as above. |
+| `hooks` | table | none | [Application hooks](#application-hooks-and-command-dispatch): `initialize`, `inventory`, `cleanup`, `migrate`, `retention`. |
+| `authoring` | table | none | `backend` module for `dist build` and `dist check`. |
+| `preview` | table | none | [Preview identity](#preview-identity). |
+| `clean-start` | table | none | [Clean-start installer policy](Development.md#clean-start-installer-policy). |
 
 
 ### Preview identity

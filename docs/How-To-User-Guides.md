@@ -25,6 +25,7 @@
   - [Save and repair secret settings](#save-and-repair-secret-settings)
   - [Add a Gradio settings page](#add-a-gradio-settings-page)
 - [Prepare a release package](#prepare-a-release-package)
+  - [Build a Linux setup executable](#build-a-linux-setup-executable)
   - [Build a Windows installer](#build-a-windows-installer)
   - [Install a preview or run a smoke test](#install-a-preview-or-run-a-smoke-test)
   - [Validate installation on your machine](#validate-installation-on-your-machine)
@@ -977,19 +978,96 @@ Other sections keep the standard editor controls and source visibility.
 
 # Prepare a release package
 
+## Build a Linux setup executable
+
+**Turn a committed uv project into a setup executable that recipients run.**
+This guide uses the [distributable demo](EXAMPLES.md#distributable-application),
+a complete uv project with saved settings and a distribution backend. Adapt its
+files when packaging your own application.
+
+Install the Linux row of the [native setup toolchain](Development.md#native-setup-toolchain):
+Git, uv, a Rust toolchain with `cargo` and `rustc`, a C compiler, and libc
+development headers. Then copy the example into its own repository, lock it
+and commit the result:
+
+```shell
+cp -r examples/distributed_app ~/apprc-demo
+cd ~/apprc-demo
+git init -b main
+uv lock
+uv sync
+git add -A
+git commit -m "Add the AppRC demo"
+```
+
+> [!NOTE]
+> The example depends on `apprc>=0.40.0rc1`. If that release is not available
+> from your package index, point `[tool.uv.sources]` at wheels committed inside
+> the repository; local sources outside the snapshot fail the build.
+
+`uv sync` installs the `dev` group, which supplies the
+`apprc-core[distribution]` extra required by the build APIs. Recipients sync
+without default groups, so they do not install it.
+
+The example's `pyproject.toml` declares what the build needs:
+
+| Declaration | Why the build needs it |
+| --- | --- |
+| `command-name`, `runtime-python` | The installed command and the Python minor setup provisions. |
+| `apprc-reference`, `bootstrap-env-prefix` | The `AppRC` object and its bootstrap prefix, so setup resolves the same paths as the application. |
+| `config`, `user-dotenv` | The capabilities enabled in the `AppRC` declaration. |
+| `[tool.apprc.distribution.authoring] backend` | The module that implements `dist build` and `dist check`. |
+| `[tool.uv.build-backend] module-name` | Makes that backend importable from the editable install. |
+
+[Distribution project settings](References.md#distribution-project-settings)
+lists every key with its default. Keep the capability keys equal to the
+`AppRC(...)` declaration.
+
+The [backend module](../examples/distributed_app/src/apprc_demo_distr/commands.py)
+reads the spec with `read_distribution_spec()`, snapshots the committed
+revision with `build_project_snapshot()`, and compiles the setup with
+`build_native_distribution()`. Both builders need a destination that does not
+exist yet, and the `uv` argument is an absolute path.
+
+Build and check the current platform's setup from the checkout:
+
+```shell
+uv run --locked apprc-demo dist build -t
+uv run --locked apprc-demo dist check -t
+```
+
+`dist/` now holds `apprc-demo-setup-linux-x86_64` and `SHA256SUMS`. The
+backend builds in a temporary directory under `.cache/apprc/` and removes it
+afterwards; the example's `.gitignore` keeps both directories out of the next
+snapshot. Builds use the committed tree, so commit
+changes before rebuilding.
+
+Run the setup the way a recipient would. `--command-directory` publishes the
+command into an existing directory on PATH; without it, use the full command
+path that setup prints:
+
+```shell
+./dist/apprc-demo-setup-linux-x86_64 --yes --command-directory ~/.local/bin
+apprc-demo app doctor
+apprc-demo
+```
+
+The bare command serves the greeting at `http://127.0.0.1:8765` until you press
+Ctrl+C. Continue with [updating](#update-an-application) and
+[removing](#remove-a-managed-program) the installation.
+
 ## Build a Windows installer
 
-Use the same authored project-snapshot/native build as for Linux. Declare
-`runtime-python` and the primary `command-name` under
-`[tool.apprc.distribution]`; compose the public
-[distribution builders](References.md#distribution-generation) in the
-application's `<app>_distr` build command.
-
-Set up the [native setup toolchain](Development.md#native-setup-toolchain),
-then run the application's `just make-artifacts` recipe. Its ignored `dist/`
-contains Windows and Linux setup executables plus `SHA256SUMS`; intermediates
-stay in `.cache/apprc/`. The Windows setup installs the same stable native command
-used for diagnosis, repair and uninstall.
+Use the same authored project snapshot and backend as
+[for Linux](#build-a-linux-setup-executable). Set up the Windows row of the
+[native setup toolchain](Development.md#native-setup-toolchain). On Linux or
+WSL, run `uv run --locked <app> dist build` without `-t` to build both
+platforms. On Windows, `dist build -t` builds only the Windows setup. The
+ignored `dist/` contains the setup executables plus `SHA256SUMS`;
+the example backend removes its intermediates from `.cache/apprc/`. The
+Windows setup
+installs the same stable native command used for diagnosis, repair and
+uninstall.
 
 The manifest covers the native executables produced by the build. AppRC embeds
 the locked source snapshot and its digests in each executable so the installer
@@ -1491,7 +1569,12 @@ Get-Command demo
 If the report says PATH could not be updated, use the reported full command
 path. For a Linux release installation, run the stable command at the path
 shown by setup or pass `--command-directory` to setup with an existing
-directory on PATH to publish it there.
+directory on PATH to publish it there. Run `<setup> --help` to list the setup
+options before the application's own commands.
+
+To stop an application started by the installed command, press Ctrl+C or send
+SIGTERM to the command. On Linux and macOS the command relays SIGTERM and SIGHUP
+to the application process and waits for it to exit.
 
 On Linux or Windows, a fresh interactive release or editable installation can
 ask **Add Desktop shortcut? [y/N]** when a desktop directory is available.

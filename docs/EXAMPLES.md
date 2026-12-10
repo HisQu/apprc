@@ -15,6 +15,7 @@
   - [Single-root application paths](#single-root-application-paths)
   - [User preferences and workspaces](#user-preferences-and-workspaces)
 - [Repository-owned installation composition](#repository-owned-installation-composition)
+  - [Distributable application](#distributable-application)
   - [Default lifecycle](#default-lifecycle)
   - [Customized ordering](#customized-ordering)
 - [Other application patterns](#other-application-patterns)
@@ -44,6 +45,7 @@ registry.
 | [Single-root application paths](#single-root-application-paths) | Any chosen subset | Explicit layout | The application wants enabled categories colocated beneath a caller-owned root. |
 | [User preferences and workspaces](#user-preferences-and-workspaces) | Config | User dotenv and registry-backed `Workspaces()` | Users share preferences and select named working directories. |
 | [Parent-owned dependency settings](#parent-owned-dependency-settings) | Parent's chosen paths | Imported config binding | The host owns dependency field names and values. |
+| [Distributable application](#distributable-application) | Config | User dotenv and a distribution backend | Recipients install a native setup executable and keep their settings across updates. |
 
 If you use a coding agent to integrate AppRC, give it the closest maintained
 example and specify the settings, resources, interfaces, and distribution
@@ -341,6 +343,22 @@ These maintained examples show repository-owned composition around
 Authored build code produces the complete locked project snapshot; installation
 uses its recorded runtime and shared transaction engine. Do not copy a second
 lifecycle engine into an application or generate a Python helper forest.
+
+## Distributable application
+
+The [distributable demo](../examples/distributed_app/README.md) is a complete
+uv project that builds a native setup. Its
+[`pyproject.toml`](../examples/distributed_app/pyproject.toml) declares the
+command, runtime Python and capabilities under `[tool.apprc.distribution]`,
+matching the `AppRC` declaration in
+[`config.py`](../examples/distributed_app/src/apprc_demo/config.py). Its
+[distribution backend](../examples/distributed_app/src/apprc_demo_distr/commands.py)
+composes `build_project_snapshot()` and `build_native_distribution()` for
+`dist build`, and `check_native_distribution()` for `dist check`. A bare
+`apprc-demo` serves a greeting whose text and port are saved user settings, so
+an update and a reinstall with `--keep-config` show whether those settings
+survive. Follow [Build a Linux setup executable](How-To-User-Guides.md#build-a-linux-setup-executable)
+to build and install it.
 
 ## Default lifecycle
 

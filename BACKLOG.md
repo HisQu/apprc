@@ -16,8 +16,51 @@ See [Contributing](CONTRIBUTING.md#issues-and-backlog) for issue and backlog rul
 
 1. [Backlog](#backlog)
    1. [Table Of Contents](#table-of-contents)
-2. [Deferred](#deferred)
+2. [Distribution follow-ups](#distribution-follow-ups)
+   1. [P2 / E2 \[Bug risk\] - *Distribution bootstrap prefix defaults to APPRC*](#issue-80)
+   2. [P3 / E2 \[Question\] - *Linux setup does not publish the command on PATH*](#issue-81)
+   3. [P3 / E3 \[Question\] - *Doctor warns after a non-interactive setup*](#issue-82)
+3. [Deferred](#deferred)
    1. [P3 / E1 \[Tooling\] - *macOS installation validation is deferred*](#issue-49)
+
+<br>
+
+---
+
+<br>
+
+# Distribution follow-ups
+
+<a id="issue-80"></a>
+
+## P2 / E2 [Bug risk] - *Distribution bootstrap prefix defaults to APPRC*
+
+- **Problem:** Without an explicit `bootstrap-env-prefix`, setup and the
+  installed manager read `APPRC_ROOT` and `APPRC_LAYOUT` while the application
+  reads keys derived from its `app_id`.
+- **Expected outcome:** One source of truth for the prefix, or a build-time
+  error when the spec and the `AppRC` declaration disagree.
+- **Issue:** https://github.com/HisQu/apprc/issues/80
+
+<a id="issue-81"></a>
+
+## P3 / E2 [Question] - *Linux setup does not publish the command on PATH*
+
+- **Problem:** Windows setup publishes the command on PATH by default; Linux
+  setup needs `--command-directory`, so default installs require the full path.
+- **Expected outcome:** Decide whether Linux publishes to the shared user bin
+  by default or keeps the opt-in and says so after setup.
+- **Issue:** https://github.com/HisQu/apprc/issues/81
+
+<a id="issue-82"></a>
+
+## P3 / E3 [Question] - *Doctor warns after a non-interactive setup*
+
+- **Problem:** A fresh non-interactive install reports a doctor warning for an
+  uninitialized user dotenv although no setting is required.
+- **Expected outcome:** Doctor, setup and the docs agree on whether this state
+  is a warning, a note, or initialized by setup.
+- **Issue:** https://github.com/HisQu/apprc/issues/82
 
 <br>
 

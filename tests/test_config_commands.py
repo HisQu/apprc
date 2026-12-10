@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import click
 import pytest
 import typer
 from dotenv import dotenv_values
@@ -74,6 +75,48 @@ def test_config_setup_and_edit_are_persisted_and_reload(tmp_path: Path) -> None:
     assert (tmp_path / "home" / "config" / "apprc.user.env").read_text(
         encoding="utf-8"
     ) == 'SAVED_CONFIG_PROFILE="local"\n'
+
+
+def _plain_error(output: str) -> str:
+    """Join a Rich error panel into one line, whatever color and width CI forces."""
+    return " ".join(click.unstyle(output).replace("│", " ").split())
+
+
+def test_config_set_errors_name_the_argument_to_fix(tmp_path: Path) -> None:
+    kit = rc.AppRC(
+        app_id="set_errors",
+        paths=Paths(config=True),
+        layout=Layout.single_root(tmp_path / "home"),
+        user_dotenv=rc.UserDotenv(),
+    )
+
+    @kit.config("global", prefix="SET_ERRORS_")
+    class Settings(rc.Config):
+        mode: str = rc.field(
+            "SET_ERRORS_MODE", default="fast", choices=("fast", "safe")
+        )
+
+    app, _ = _root_cli(kit)
+    runner = CliRunner()
+    before_setup = runner.invoke(
+        app,
+        ["config", "set", "global.mode", "safe", "--scope", "user"],
+    )
+    setup = runner.invoke(app, ["config", "setup", "--yes"])
+    bad_value = runner.invoke(
+        app,
+        ["config", "set", "global.mode", "slow", "--scope", "user"],
+    )
+
+    before_message = _plain_error(before_setup.output)
+    bad_message = _plain_error(bad_value.output)
+    assert before_setup.exit_code == 2
+    assert "Invalid value for --scope" in before_message
+    assert "Run `set_errors config setup`." in before_message
+    assert setup.exit_code == 0, setup.output
+    assert bad_value.exit_code == 2
+    assert "Invalid value for KEY / VALUE" in bad_message
+    assert "--scope" not in bad_message
 
 
 def test_workspace_lifecycle_is_root_group_and_config_setup_does_not_initialize_it(

@@ -191,14 +191,28 @@ class RuntimeConfigCommands(ConfigCommandBase):
         manager = self.manager(ctx)
         try:
             resolved_scope = manager.resolve_write_scope(scope)
+        except ValueError as exc:
+            message = str(exc)
+            if scope == "user" and self.apprc.schema.uses_user_dotenv():
+                # > Name the mounted command; the config group is configurable.
+                message += f" Run `{self.config_command_text('setup')}`."
+            raise typer.BadParameter(message, param_hint="--scope") from exc
+        try:
             plan = manager.plan_update(key, value, scope=resolved_scope)
+        except ValueError as exc:
+            # > Unknown keys, non-editable fields and rejected values all
+            #   surface here; name both arguments rather than the scope.
+            raise typer.BadParameter(
+                str(exc), param_hint="KEY / VALUE"
+            ) from exc
+        except OSError as exc:
+            raise typer.BadParameter(str(exc), param_hint="--scope") from exc
+        try:
             update = self._confirm_and_apply_env_file_edit(
                 plan, manager=manager, ctx=ctx
             )
         except (OSError, ValueError) as exc:
-            raise typer.BadParameter(
-                str(exc), param_hint="--scope / KEY"
-            ) from exc
+            raise typer.BadParameter(str(exc), param_hint="--scope") from exc
         from apprc.interfaces._terminal_console import cli_line
 
         cli_line(ctx, f"updated: {update.env_key}", style="success")

@@ -1,0 +1,5 @@
+# Setup executables and SHA256SUMS written by `dist build`.
+/dist/
+# Build intermediates written by AppRC distribution authoring.
+/.cache/
+/.venv/

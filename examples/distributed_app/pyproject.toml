@@ -1,0 +1,38 @@
+[project]
+name = "apprc-demo"
+version = "0.1.0"
+description = "Distributable AppRC example: a local greeting server with saved settings."
+requires-python = ">=3.12"
+dependencies = [
+    "apprc>=0.40.0rc1,<0.41",
+    "typer>=0.26",
+]
+
+[project.scripts]
+apprc-demo = "apprc_demo.cli:main"
+
+# > Author-only build tools. uv installs the dev group in the checkout;
+#   managed recipients sync without default groups.
+[dependency-groups]
+dev = ["apprc-core[distribution]>=0.40.0rc1,<0.41"]
+
+[build-system]
+requires = ["uv_build>=0.11,<0.12"]
+build-backend = "uv_build"
+
+# > The editable install must import the backend module named below.
+[tool.uv.build-backend]
+module-name = ["apprc_demo", "apprc_demo_distr"]
+
+[tool.apprc.distribution]
+command-name = "apprc-demo"
+runtime-python = "3.13"
+# > Mirror the AppRC declaration in src/apprc_demo/config.py.
+apprc-reference = "apprc_demo.config:MyRC"
+bootstrap-env-prefix = "APPRC_DEMO"
+config = true
+user-dotenv = true
+install-next-step = "Run apprc-demo and open http://127.0.0.1:8765."
+
+[tool.apprc.distribution.authoring]
+backend = "apprc_demo_distr.commands"

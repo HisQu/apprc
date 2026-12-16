@@ -19,9 +19,9 @@ See [Contributing](CONTRIBUTING.md#issues-and-backlog) for issue and backlog rul
 2. [Distribution follow-ups](#distribution-follow-ups)
    1. [P2 / E2 \[Bug risk\] - *Distribution bootstrap prefix defaults to APPRC*](#issue-80)
    2. [P3 / E2 \[Question\] - *Linux setup does not publish the command on PATH*](#issue-81)
-   3. [P3 / E3 \[Question\] - *Doctor warns after a non-interactive setup*](#issue-82)
+   3. [P3 / E2 \[Question\] - *Doctor warns after a non-interactive setup*](#issue-82)
 3. [Deferred](#deferred)
-   1. [P3 / E1 \[Tooling\] - *macOS installation validation is deferred*](#issue-49)
+   1. [P3 / E2 \[Tooling\] - *macOS installation validation is deferred*](#issue-49)
 
 <br>
 
@@ -54,7 +54,7 @@ See [Contributing](CONTRIBUTING.md#issues-and-backlog) for issue and backlog rul
 
 <a id="issue-82"></a>
 
-## P3 / E3 [Question] - *Doctor warns after a non-interactive setup*
+## P3 / E2 [Question] - *Doctor warns after a non-interactive setup*
 
 - **Problem:** A fresh non-interactive install reports a doctor warning for an
   uninitialized user dotenv although no setting is required.
@@ -76,7 +76,7 @@ See [Contributing](CONTRIBUTING.md#issues-and-backlog) for issue and backlog rul
 
 <a id="issue-49"></a>
 
-## P3 / E1 [Tooling] - *macOS installation validation is deferred*
+## P3 / E2 [Tooling] - *macOS installation validation is deferred*
 
 - **Problem:** Native macOS installation and UI behavior still need validation.
   Earlier Windows findings are historical evidence, and manual Windows

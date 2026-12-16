@@ -124,10 +124,7 @@ Preserve existing headings, classifications, Pass order, and published anchors.
 >       - **P1**: Should be handled ASAP.
 >       - **P2**: Should be handled before next release or milestone.
 >       - **P3**: Useful cleanup for a later focused pass.
-> 1) **Effort:**
->       - **E1**: Issue deserves its own focused pass.
->       - **E2**: Can be batched with a few other issues.
->       - **E3**: Can be batched with many other issues.
+> 1) **Effort:** **E1** needs several Passes. **E2** needs one Pass of its own. **E3** is small and clear and joins a related Pass. The [pantry's glossary](https://github.com/markur4/ltcook-pantry/blob/main/docs/Explanations.md#issues-and-pull-requests) says how to choose.
 > 1) Use the [backlog entry format](#backlog-entry).
 
 
